@@ -171,7 +171,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
         env = {
             **os.environ,
-            "DATABASE_PATH": d + "/test.sqlite",
+            "KRIKBUZZ_TEST_MODE":"1","DATABASE_PATH": d + "/test.sqlite",
             "SIMULATOR_DISABLED": "1",
             "ADMIN_EMAIL": "admin@example.test",
             "ADMIN_PASSWORD": "admin-test-only",

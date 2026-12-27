@@ -101,7 +101,7 @@ if __name__ == "__main__":
                 "warning",
             ],
             cwd=ROOT,
-            env={**os.environ, "DATABASE_PATH": path, "SIMULATOR_DISABLED": "1", "LLM_API_KEY": ""},
+            env={**os.environ, "KRIKBUZZ_TEST_MODE":"1","DATABASE_PATH": path, "SIMULATOR_DISABLED": "1", "LLM_API_KEY": ""},
         )
         try:
             asyncio.run(check(runs))

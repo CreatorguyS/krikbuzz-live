@@ -1,7 +1,7 @@
 """Durable quota accounting. Each category has a non-borrowable rolling budget."""
 
 import os
-import sqlite3
+from storage import Connection
 import time
 from pathlib import Path
 
@@ -10,15 +10,10 @@ MINUTE = {"commentary": 1, "moderation": 4, "qa": 3, "insight": 1, "probe": 1}
 
 
 class Budget:
-    def __init__(self, path, rpm=8, rpd=90, tpm=7000, tpd=180000):
+    def __init__(self, path, rpm=8, rpd=90, tpm=7000, tpd=180000, url=None):
         self.rpm, self.rpd, self.tpm, self.tpd = rpm, rpd, tpm, tpd
-        if path != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path, isolation_level=None)
-        self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute(
-            "CREATE TABLE IF NOT EXISTS llm_usage(ts REAL, purpose TEXT, tokens INTEGER)"
-        )
+        self.db=Connection(path,url)
+        self.db.execute("CREATE TABLE IF NOT EXISTS llm_usage(ts DOUBLE PRECISION, purpose TEXT, tokens INTEGER)")
         self.db.execute("CREATE INDEX IF NOT EXISTS llm_usage_time ON llm_usage(ts)")
 
     def reserve(self, purpose, tokens, now=None):
@@ -27,6 +22,7 @@ class Budget:
             return False
         self.db.execute("BEGIN IMMEDIATE")
         try:
+            if self.db.postgres: self.db.execute("SELECT pg_advisory_xact_lock(2390405)")
             self.db.execute("DELETE FROM llm_usage WHERE ts<=?", (now - 86400,))
             per_day = self.db.execute(
                 "SELECT COUNT(*),COALESCE(SUM(tokens),0) FROM llm_usage"
@@ -76,6 +72,7 @@ def default_budget():
     path = ":memory:" if path == ":memory:" else str(Path(path).with_name("llm-budget.sqlite3"))
     return Budget(
         path,
+        url=os.getenv("DATABASE_URL") if os.getenv("KRIKBUZZ_TEST_MODE")!="1" else None,
         rpm=min(8, max(1, int(os.getenv("LLM_MAX_REQUESTS_PER_MINUTE", "8")))),
         rpd=min(90, max(1, int(os.getenv("LLM_MAX_REQUESTS_PER_DAY", "90")))),
     )

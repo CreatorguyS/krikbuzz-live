@@ -66,7 +66,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
         env = {
             **os.environ,
-            "DATABASE_PATH": d + "/browser.sqlite",
+            "KRIKBUZZ_TEST_MODE":"1","DATABASE_PATH": d + "/browser.sqlite",
             "LLM_API_KEY": "",
             "BALL_INTERVAL": "2.5",
         }

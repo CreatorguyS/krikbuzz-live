@@ -3,7 +3,7 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8000 DATABASE_PATH=/data/krikbuzz.sqlite3
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py engine.py ai.py insights.py qa.py budget.py ./
+COPY app.py engine.py ai.py insights.py qa.py budget.py storage.py ./
 COPY public ./public
 RUN mkdir -p /data
 EXPOSE 8000

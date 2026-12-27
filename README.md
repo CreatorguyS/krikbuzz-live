@@ -98,3 +98,6 @@ Provider defaults use Groq's documented replacement openai/gpt-oss-20b, low reas
 - Match retention remains an operational consideration: archive immutable match event ranges to object storage with sequence-range indexing before pruning; do not silently delete a range needed by replay contract tests.
 
 Browser smoke code is included, but local Chromium installation failed (403 download), so visual browser tests are not reported as passing. Run CI or verify against a real deployment. Latest local run: 16 unit tests, 50-client fan-out 11.9 ms, day replay 29,490 bytes across two frames.
+
+### Optional PostgreSQL durable deployment
+Set `DATABASE_URL` to a dedicated PostgreSQL database connection string as an environment secret when deploying on ephemeral free hosts. Match events, accounts, token hashes, predictions, chat, and the LLM quota ledger use that database; no connection string belongs in Git. SQLite remains the local/test default. `GET /api/storage/status` shows the backend and last sequence without exposing the URL. A free web instance may still sleep; durable storage preserves events across its restarts. PostgreSQL requires separate live verification; the SQLite contract suite is unchanged.

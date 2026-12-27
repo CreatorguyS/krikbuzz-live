@@ -14,17 +14,14 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent / ".env")
 import ai
 import insights
+from storage import Connection
 
 ROOT = Path(__file__).parent
 DB_PATH = os.getenv("DATABASE_PATH", str(ROOT / "data" / "krikbuzz.sqlite3"))
 INTERVAL = max(0.15, min(float(os.getenv("BALL_INTERVAL", "2.5")), 3))
-if DB_PATH != ":memory:":
-    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-db = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None)
-db.row_factory = sqlite3.Row
-db.execute("PRAGMA journal_mode=WAL")
-db.execute("PRAGMA foreign_keys=ON")
-db.executescript("""
+DB_URL = os.getenv("DATABASE_URL", "") if os.getenv("KRIKBUZZ_TEST_MODE")!="1" else ""
+db = Connection(DB_PATH, DB_URL, named=True)
+db.init("""
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT NOT NULL UNIQUE,name TEXT NOT NULL,password TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'fan');
 CREATE TABLE IF NOT EXISTS tokens(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS balls(seq INTEGER PRIMARY KEY,innings INTEGER NOT NULL,over_num INTEGER NOT NULL,json TEXT NOT NULL);
@@ -149,7 +146,7 @@ def leaderboard():
     return [
         dict(r)
         for r in rows(
-            "SELECT u.id AS userId,u.name,COALESCE(SUM(p.points),0) AS points,COUNT(p.points) AS scored,COUNT(p.user_id) AS predictions FROM users u LEFT JOIN predictions p ON u.id=p.user_id WHERE u.role='fan' GROUP BY u.id ORDER BY points DESC, scored DESC,u.id ASC LIMIT 100"
+            "SELECT u.id AS \"userId\",u.name,COALESCE(SUM(p.points),0) AS points,COUNT(p.points) AS scored,COUNT(p.user_id) AS predictions FROM users u LEFT JOIN predictions p ON u.id=p.user_id WHERE u.role='fan' GROUP BY u.id ORDER BY points DESC, scored DESC,u.id ASC LIMIT 100"
         )
     ]
 
@@ -158,7 +155,7 @@ def chat_history():
     return [
         dict(r)
         for r in rows(
-            "SELECT * FROM (SELECT c.id,c.user_id AS userId,u.name,c.text,c.created FROM chat c JOIN users u ON c.user_id=u.id ORDER BY c.id DESC LIMIT 100) ORDER BY id"
+            "SELECT * FROM (SELECT c.id,c.user_id AS \"userId\",u.name,c.text,c.created FROM chat c JOIN users u ON c.user_id=u.id ORDER BY c.id DESC LIMIT 100) ORDER BY id"
         )
     ]
 
@@ -307,6 +304,11 @@ class Ask(BaseModel):
     question: str = Field(min_length=1, max_length=500)
 
 
+@app.get("/api/storage/status")
+async def storage_status():
+    b=last_ball()
+    return {"backend":"postgresql" if DB_URL else "sqlite","lastSeq":b["seq"] if b else 0,"persistentRemote":bool(DB_URL)}
+
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
@@ -340,10 +342,10 @@ async def signup(p: Signup, request: Request):
         raise HTTPException(422, "Provide a valid email and name")
     enc = await asyncio.to_thread(password_hash, p.password)
     try:
-        cur = db.execute("INSERT INTO users(email,name,password) VALUES(?,?,?)", (email, name, enc))
-    except sqlite3.IntegrityError:
+        cur = db.execute("INSERT INTO users(email,name,password) VALUES(?,?,?) RETURNING id", (email, name, enc))
+    except db.integrity_error:
         raise HTTPException(409, "Email already registered")
-    return session(row("SELECT * FROM users WHERE id=?", cur.lastrowid))
+    return session(row("SELECT * FROM users WHERE id=?", cur.fetchone()["id"]))
 
 
 @app.post("/api/auth/login")
@@ -445,7 +447,7 @@ async def prediction(id: str, p: Prediction, u=Depends(user)):
                 "INSERT INTO predictions VALUES(?,?,?,?,NULL)",
                 (u["id"], p.innings, p.over, p.bucket),
             )
-        except sqlite3.IntegrityError:
+        except db.integrity_error:
             raise HTTPException(409, "Already predicted for this over")
     return {
         "prediction": {"innings": p.innings, "over": p.over, "bucket": p.bucket, "points": None}
@@ -459,7 +461,7 @@ async def my_predictions(id: str, u=Depends(user)):
         "predictions": [
             dict(r)
             for r in rows(
-                "SELECT innings,over_num AS over,bucket,points FROM predictions WHERE user_id=? ORDER BY innings DESC,over_num DESC LIMIT 50",
+                "SELECT innings,over_num AS \"over\",bucket,points FROM predictions WHERE user_id=? ORDER BY innings DESC,over_num DESC LIMIT 50",
                 u["id"],
             )
         ]
@@ -497,10 +499,10 @@ async def chat(id: str, p: Chat, u=Depends(user)):
     async with lock:
         created = time.time()
         cur = db.execute(
-            "INSERT INTO chat(user_id,text,created) VALUES(?,?,?)", (u["id"], text, created)
+            "INSERT INTO chat(user_id,text,created) VALUES(?,?,?) RETURNING id", (u["id"], text, created)
         )
         message = {
-            "id": cur.lastrowid,
+            "id": cur.fetchone()["id"],
             "userId": u["id"],
             "name": u["name"],
             "text": text,
@@ -555,17 +557,17 @@ async def missed_recap(
     # Use exactly the replay boundaries, excluding live deliveries after the handshake.
     def read_recap():
         # Offload the potentially day-long aggregation to a separate SQLite reader.
-        conn = sqlite3.connect(DB_PATH) if DB_PATH != ":memory:" else db
+        conn = Connection(DB_PATH, DB_URL) if DB_URL or DB_PATH != ":memory:" else db
         try:
             cursor = conn.execute(
                 "SELECT json FROM balls WHERE seq>? AND seq<=? ORDER BY seq", (since, end)
             )
-            return insights.recap((json.loads(r[0]) for r in cursor), since, end)
+            return insights.recap((json.loads(r["json"] if isinstance(r,dict) else r[0]) for r in cursor), since, end)
         finally:
             if conn is not db:
                 conn.close()
 
-    result = await asyncio.to_thread(read_recap) if DB_PATH != ":memory:" else read_recap()
+    result = await asyncio.to_thread(read_recap) if DB_URL or DB_PATH != ":memory:" else read_recap()
     options = result.pop("options")
     if explain and options and request.headers.get("Authorization"):
         u = await user(request)
