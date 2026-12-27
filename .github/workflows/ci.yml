@@ -1,0 +1,16 @@
+name: Krikbuzz checks
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-test.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m unittest discover -s test -v
+      - run: python test/contract.py
+      - run: python test/replay_day.py
+      - run: python test/browser_smoke.py

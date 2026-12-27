@@ -1,0 +1,81 @@
+"""Durable quota accounting. Each category has a non-borrowable rolling budget."""
+
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+DAILY = {"commentary": 12, "moderation": 35, "qa": 30, "insight": 8, "probe": 5}
+MINUTE = {"commentary": 1, "moderation": 4, "qa": 3, "insight": 1, "probe": 1}
+
+
+class Budget:
+    def __init__(self, path, rpm=8, rpd=90, tpm=7000, tpd=180000):
+        self.rpm, self.rpd, self.tpm, self.tpd = rpm, rpd, tpm, tpd
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(path, isolation_level=None)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS llm_usage(ts REAL, purpose TEXT, tokens INTEGER)"
+        )
+        self.db.execute("CREATE INDEX IF NOT EXISTS llm_usage_time ON llm_usage(ts)")
+
+    def reserve(self, purpose, tokens, now=None):
+        now = time.time() if now is None else now
+        if purpose not in DAILY:
+            return False
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.db.execute("DELETE FROM llm_usage WHERE ts<=?", (now - 86400,))
+            per_day = self.db.execute(
+                "SELECT COUNT(*),COALESCE(SUM(tokens),0) FROM llm_usage"
+            ).fetchone()
+            per_min = self.db.execute(
+                "SELECT COUNT(*),COALESCE(SUM(tokens),0) FROM llm_usage WHERE ts>?", (now - 60,)
+            ).fetchone()
+            category_day = self.db.execute(
+                "SELECT COUNT(*) FROM llm_usage WHERE purpose=?", (purpose,)
+            ).fetchone()[0]
+            category_min = self.db.execute(
+                "SELECT COUNT(*) FROM llm_usage WHERE purpose=? AND ts>?", (purpose, now - 60)
+            ).fetchone()[0]
+            permitted = (
+                per_day[0] < self.rpd
+                and per_min[0] < self.rpm
+                and per_day[1] + tokens <= self.tpd
+                and per_min[1] + tokens <= self.tpm
+                and category_day < DAILY[purpose]
+                and category_min < MINUTE[purpose]
+            )
+            if permitted:
+                self.db.execute("INSERT INTO llm_usage VALUES(?,?,?)", (now, purpose, tokens))
+            self.db.execute("COMMIT")
+            return permitted
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
+
+    def summary(self, now=None):
+        now = time.time() if now is None else now
+        rows = self.db.execute(
+            "SELECT purpose,COUNT(*) FROM llm_usage WHERE ts>? GROUP BY purpose", (now - 86400,)
+        ).fetchall()
+        used = dict(rows)
+        return {
+            "dailyCap": self.rpd,
+            "minuteCap": self.rpm,
+            "reserved": DAILY,
+            "usedLast24Hours": {k: used.get(k, 0) for k in DAILY},
+            "totalLast24Hours": sum(used.values()),
+        }
+
+
+def default_budget():
+    path = os.getenv("DATABASE_PATH", str(Path(__file__).parent / "data" / "krikbuzz.sqlite3"))
+    path = ":memory:" if path == ":memory:" else str(Path(path).with_name("llm-budget.sqlite3"))
+    return Budget(
+        path,
+        rpm=min(8, max(1, int(os.getenv("LLM_MAX_REQUESTS_PER_MINUTE", "8")))),
+        rpd=min(90, max(1, int(os.getenv("LLM_MAX_REQUESTS_PER_DAY", "90")))),
+    )

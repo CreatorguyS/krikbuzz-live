@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0a101c" />
+    <meta name="description" content="Krikbuzz Live – the real-time cricket match centre." />
+    <title>Krikbuzz Live — Match Centre</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <link rel="manifest" href="/assets/manifest.json" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="/" aria-label="Krikbuzz Live home"
+          ><span class="logo" aria-hidden="true">K<span>↗</span></span
+          ><span>krikbuzz<span class="brand-live">live</span></span></a
+        >
+        <nav aria-label="Main navigation">
+          <a href="#live">Live match</a><a href="#predictions">Predictions</a
+          ><a href="#chat">Fan zone</a>
+        </nav>
+        <button class="account" id="account">Sign in <span aria-hidden="true">↗</span></button>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="eyebrow">
+        <span class="live-dot"></span> MATCH CENTRE <span class="sep">/</span> DEMO SERIES
+        <span id="connection" class="connection" role="status">Connecting…</span>
+      </div>
+      <section class="title-row">
+        <div>
+          <h1>Every ball. <em>In real time.</em></h1>
+          <p>A simulated T5 cricket series • live score, smarter commentary, fan predictions.</p>
+        </div>
+        <span class="edition">LIVE MATCH 01</span>
+      </section>
+      <section id="live" class="score-card" aria-labelledby="score-heading">
+        <div class="card-top">
+          <span class="badge"><span class="live-dot"></span> LIVE</span>
+          <h2 id="score-heading">Mumbai Meteors vs Chennai Comets</h2>
+          <span id="innings" class="muted">Loading innings…</span>
+        </div>
+        <div class="score-main">
+          <div class="team">
+            <div class="shield" id="team-short">MM</div>
+            <div>
+              <span class="small-label">BATTING</span>
+              <h3 id="team-name">Mumbai Meteors</h3>
+              <p>Fictional demo league</p>
+            </div>
+          </div>
+          <div class="score" aria-live="polite">
+            <div id="score">–/–</div>
+            <span id="overs">– overs</span>
+            <p id="chase-line" class="chase-line" hidden></p>
+          </div>
+          <div class="rr">
+            <span class="small-label">RUN RATE</span><strong id="rr">–</strong
+            ><span id="legal">– legal balls</span>
+          </div>
+        </div>
+        <div class="match-progress"><div id="progress"></div></div>
+        <div class="recent">
+          <div>
+            <span class="small-label">RECENT BALLS</span>
+            <div id="recent" class="ball-row" aria-label="Recent deliveries"></div>
+          </div>
+          <div class="latest">
+            <span class="small-label">LATEST DELIVERY</span
+            ><strong id="latest">Waiting for the first ball…</strong>
+          </div>
+          <span id="seq" class="seq">SEQ —</span>
+        </div>
+      </section>
+      <section class="panel recap-panel" id="recap" aria-labelledby="recap-title">
+        <div class="panel-head">
+          <div>
+            <span class="small-label"><span class="accent-dot"></span> NEVER MISS A MOMENT</span>
+            <h2 id="recap-title">Your match recap</h2>
+          </div>
+          <div class="insight-actions">
+            <button class="sub-button" id="recap-ai" disabled>✦ Explain with AI</button
+            ><button class="sub-button" id="recap-demo">Last 12 balls</button>
+          </div>
+        </div>
+        <p id="recap-label" class="description" role="status">
+          When you reconnect, this automatically summarizes only the deliveries you missed. Try a
+          recent recap now.
+        </p>
+        <div id="recap-data" hidden>
+          <div class="recap-metrics" id="recap-metrics"></div>
+          <p class="insight-explanation" id="recap-summary"></p>
+          <div id="recap-highlights" class="highlight-chips" aria-label="Key moments"></div>
+        </div>
+      </section>
+      <section class="panel momentum-panel" aria-labelledby="momentum-title">
+        <div class="panel-head">
+          <div>
+            <span class="small-label"><span class="accent-dot"></span> MATCH INTELLIGENCE</span>
+            <h2 id="momentum-title">Momentum radar</h2>
+          </div>
+          <button class="sub-button" id="momentum-ai">✦ Explain swing</button>
+        </div>
+        <div class="radar-grid">
+          <div class="radar-meter">
+            <span class="small-label">BATTING MOMENTUM</span>
+            <div class="radar-number" id="radar-value">—<span>/100</span></div>
+            <div id="radar-label" class="rada-label">Waiting for delivery data</div>
+            <div class="meter-track"><div id="meter-fill"></div></div>
+            <p class="hint">50 neutral · lower = bowling pressure</p>
+          </div>
+          <div class="chart-area">
+            <svg
+              id="momentum-chart"
+              viewBox="0 0 640 130"
+              role="img"
+              aria-label="Momentum indicator over recent deliveries"
+            ></svg>
+            <div class="chart-legend">
+              <span>Bowling pressure</span><span>Recent deliveries →</span
+              ><span>Batting surge</span>
+            </div>
+          </div>
+        </div>
+        <p id="momentum-reason" class="insight-explanation" role="status">
+          Live runs and wickets are converted into a transparent pressure indicator, not a win
+          forecast.
+        </p>
+        <p id="momentum-ai-answer" class="insight-explanation" hidden role="status"></p>
+        <div id="momentum-turns" class="highlight-chips" aria-label="Largest momentum swings"></div>
+      </section>
+      <div class="grid">
+        <section class="panel feed-panel" aria-labelledby="feed-heading">
+          <div class="panel-head">
+            <div>
+              <span class="small-label">MATCH TIMELINE</span>
+              <h2 id="feed-heading">Ball by ball</h2>
+            </div>
+            <span class="pill" id="feed-count">0 deliveries</span>
+          </div>
+          <div class="feed" id="feed" aria-label="Ball-by-ball commentary">
+            <p class="empty">Waiting for the live match…</p>
+          </div>
+        </section>
+        <div class="side">
+          <section class="panel" id="predictions">
+            <div class="panel-head">
+              <div>
+                <span class="small-label">FAN CHALLENGE</span>
+                <h2>Call the next over</h2>
+              </div>
+              <span class="icon">◎</span>
+            </div>
+            <p class="description" id="predict-label">
+              Predict the total runs before the next over starts.
+            </p>
+            <div class="buckets" role="group" aria-label="Runs prediction">
+              <button data-bucket="0-5">0–5<span>Quiet</span></button
+              ><button data-bucket="6-10">6–10<span>Steady</span></button
+              ><button data-bucket="11+">11+<span>Explosive</span></button>
+            </div>
+            <p class="hint" id="predict-hint" role="status">
+              10 points exact · 3 adjacent. Sign in to play.
+            </p>
+          </section>
+          <section class="panel coach-panel" id="coach">
+            <div class="panel-head">
+              <div>
+                <span class="small-label">PLAY SMARTER</span>
+                <h2>Prediction coach</h2>
+              </div>
+              <span class="icon">▥</span>
+            </div>
+            <p class="description" id="coach-sample">
+              Distribution from completed overs, never from future balls.
+            </p>
+            <div
+              id="coach-bars"
+              class="coach-bars"
+              aria-label="Historical runs bucket probabilities"
+            ></div>
+            <p class="hint" id="coach-advice">Waiting for historical data…</p>
+            <div class="personal-coach" id="coach-personal">
+              Sign in to see your prediction accuracy and directional bias.
+            </div>
+          </section>
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <span class="small-label">TOP FANS</span>
+                <h2>Leaderboard</h2>
+              </div>
+              <span class="icon">♛</span>
+            </div>
+            <div id="board"><p class="empty">No predictions scored yet.</p></div>
+          </section>
+          <section class="panel ask-panel" id="ask">
+            <div class="panel-head">
+              <div>
+                <span class="small-label"><span class="accent-dot"></span> DATA-GROUNDED AI</span>
+                <h2>Ask the match</h2>
+              </div>
+              <span class="icon sparkle">✦</span>
+            </div>
+            <p class="description">
+              Find stats from actual stored deliveries. No invented numbers.
+            </p>
+            <div class="suggestions">
+              <button>Who is the top scorer?</button><button>Current run rate?</button
+              ><button>How many boundaries?</button>
+            </div>
+            <form id="ask-form">
+              <label class="sr-only" for="question">Ask a match question</label>
+              <div class="input-row">
+                <input
+                  id="question"
+                  placeholder="Ask about this innings…"
+                  maxlength="500"
+                  required
+                /><button class="primary" type="submit">Ask ↗</button>
+              </div>
+            </form>
+            <div id="answer" class="answer" role="status" aria-live="polite">
+              Ask a question to get a grounded response.
+            </div>
+          </section>
+        </div>
+        <section class="panel chat-panel" id="chat">
+          <div class="panel-head">
+            <div>
+              <span class="small-label">FAN ZONE</span>
+              <h2>Live fan chat</h2>
+            </div>
+            <span class="pill">Moderated</span>
+          </div>
+          <div id="messages" class="messages" aria-label="Fan messages">
+            <p class="empty">Start the conversation.</p>
+          </div>
+          <form id="chat-form">
+            <label class="sr-only" for="chat-text">Your chat message</label>
+            <div class="input-row">
+              <input
+                id="chat-text"
+                maxlength="350"
+                placeholder="Share a match reaction…"
+                required
+              /><button class="primary" type="submit">Send ↗</button>
+            </div>
+          </form>
+          <p id="chat-status" class="hint" role="status">
+            Rate limit: 5 messages / 10 seconds. Keep it friendly.
+          </p>
+        </section>
+      </div>
+      <footer>
+        <strong>krikbuzz<span class="brand-live">live</span></strong
+        ><span>Simulated match • original project, not affiliated with Cricbuzz.</span
+        ><span id="ai-status">AI status: checking…</span>
+      </footer>
+    </main>
+    <dialog id="auth-dialog" aria-labelledby="auth-title">
+      <form id="auth-form">
+        <div class="panel-head">
+          <h2 id="auth-title">Welcome to the fan zone</h2>
+          <button type="button" id="close-auth" class="icon close" aria-label="Close sign in">
+            ×
+          </button>
+        </div>
+        <div class="tabs">
+          <button type="button" id="login-tab" class="selected">Sign in</button
+          ><button type="button" id="signup-tab">Create account</button>
+        </div>
+        <label id="name-label" hidden
+          >Display name<input id="name" autocomplete="name" maxlength="60" /></label
+        ><label>Email<input id="email" type="email" autocomplete="email" required /></label
+        ><label
+          >Password<input
+            id="password"
+            type="password"
+            autocomplete="current-password"
+            minlength="8"
+            required /></label
+        ><button class="primary auth-submit" type="submit">Continue</button>
+        <p class="hint" id="auth-status" role="status"></p>
+      </form>
+    </dialog>
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>
