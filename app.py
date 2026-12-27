@@ -405,11 +405,17 @@ async def signup(p: Signup, request: Request):
 
 @app.post("/api/auth/login")
 async def login(p: Login, request: Request):
-    check_rate(("login", client_ip(request)), 60)
-    check_rate(("login-email", p.email.strip().lower()), 8)
-    r = row("SELECT * FROM users WHERE email=?", p.email.strip().lower())
+    ip = client_ip(request)
+    email = p.email.strip().lower()
+    check_rate(("login", ip), 60)
+    # Reserve before password verification to bound concurrent guesses. Never
+    # let one IP exhaust a victim email's global login budget.
+    pair = ("login-failure-pair", ip, email)
+    check_rate(pair, 8)
+    r = row("SELECT * FROM users WHERE email=?", email)
     if not r or not await asyncio.to_thread(verify_password, p.password, r["password"]):
         raise HTTPException(401, "Invalid email or password")
+    request_limits.pop(pair, None)  # verified login clears only this IP/account pair
     return session(r)
 
 
