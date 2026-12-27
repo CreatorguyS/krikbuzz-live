@@ -47,8 +47,36 @@ def test_ui():
             page.locator("#password").fill("browser-test-password")
             page.locator("#auth-form button[type=submit]").click()
             expect(page.locator("#account")).to_contain_text("Browser Fan")
-            page.locator("[data-bucket='6-10']").click()
-            expect(page.locator("#predict-hint")).to_contain_text("Locked in", timeout=8000)
+            # The simulator may start the target over while the click is in
+            # flight. A correctly rejected late prediction is not an app failure.
+            # Retry only the specifically expected 409 with a refreshed target,
+            # and require an actual 201 plus persistence. Don't retry other errors.
+            for attempt in range(3):
+                prior_target = page.locator("#predict-label").inner_text()
+                with page.expect_response(
+                    lambda r: r.request.method == "POST" and r.url.endswith("/api/matches/demo/predictions")
+                ) as outcome:
+                    page.locator("[data-bucket='6-10']").click()
+                response = outcome.value
+                if response.status == 201:
+                    prediction = response.json()["prediction"]
+                    break
+                assert response.status == 409, (response.status, response.text())
+                assert response.json()["detail"] == "Prediction locked or not the upcoming over"
+                expect(page.locator("#predict-label")).not_to_have_text(prior_target, timeout=8000)
+            else:
+                raise AssertionError("No on-time prediction accepted within three over transitions")
+            token = page.evaluate("JSON.parse(localStorage.getItem('krikbuzz-session')).token")
+            persisted = httpx.get(
+                URL + "/api/matches/demo/predictions/me",
+                headers={"Authorization": "Bearer " + token}, trust_env=False, timeout=5
+            )
+            assert persisted.status_code == 200
+            assert any(
+                p["innings"] == prediction["innings"] and p["over"] == prediction["over"] and p["bucket"] == prediction["bucket"]
+                for p in persisted.json()["predictions"]
+            ), "Accepted prediction must persist in the authenticated history"
+            print("Browser prediction accepted and persisted, including over-rollover handling.")
             page.locator("#chat-text").fill("Excellent cricket!")
             page.locator("#chat-form button[type=submit]").click()
             expect(page.locator("#messages")).to_contain_text("Excellent cricket!", timeout=10000)
