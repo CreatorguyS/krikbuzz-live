@@ -43,14 +43,29 @@ def test_ui():
             page.locator("#chat-text").fill("Excellent cricket!")
             page.locator("#chat-form button[type=submit]").click()
             expect(page.locator("#messages")).to_contain_text("Excellent cricket!", timeout=10000)
-            before = page.locator("#seq").inner_text()
+            # An idle-first simulator may not have emitted a ball by the end of
+            # signup/chat. Wait for an actual rendered and cached delivery.
+            page.wait_for_function(
+                "() => (JSON.parse(localStorage.getItem('krikbuzz-score') || 'null')?.ball?.seq || 0) > 0",
+                timeout=12000,
+            )
+            before = page.evaluate("JSON.parse(localStorage.getItem('krikbuzz-score')).ball.seq")
             page.close()
-            time.sleep(5)
+            # The test must exercise a real missed delivery during the short
+            # reconnect grace, not assume a fixed wall-clock delay is enough.
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                observed = httpx.get(URL + "/api/matches", trust_env=False, timeout=2).json()["matches"][0]["lastSeq"]
+                if observed > before:
+                    break
+                time.sleep(0.2)
+            else:
+                raise AssertionError("No missed delivery observed during reconnect grace")
             page = context.new_page()
             page.goto(URL)
             expect(page.locator("#connection")).to_contain_text("Connected", timeout=15000)
             expect(page.locator("#recap-label")).to_contain_text("Welcome back", timeout=10000)
-            assert page.locator("#seq").inner_text() != before
+            assert int(page.locator("#seq").inner_text().split()[-1]) > before
             print("Mobile viewport signup, prediction, chat, and reconnect recap passed.")
             desktop = browser.new_context(viewport={"width": 1440, "height": 900})
             d = desktop.new_page()
