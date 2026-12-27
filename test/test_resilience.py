@@ -20,7 +20,7 @@ class ResilienceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_viewers_no_writes_then_resume_and_pause(self):
         import app
-        with patch.object(app, "clients", set()), patch.object(app, "last_viewer_departure", None):
+        with patch.object(app, "clients", set()), patch.object(app, "last_viewer_departure", None), patch.object(app, "last_match_read", None):
             with patch.object(app, "last_ball", return_value=None) as last:
                 self.assertIsNone(await app.tick(only_when_viewed=True))
                 last.assert_not_called()
@@ -34,3 +34,13 @@ class ResilienceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(await app.tick(only_when_viewed=True))
                     last.assert_not_called()
 
+
+
+    async def test_rest_observation_starts_and_expires(self):
+        import app
+        with patch.object(app, "clients", set()), patch.object(app, "last_viewer_departure", None), patch.object(app, "last_match_read", None):
+            self.assertFalse(app.simulation_active())
+            app.note_match_observation()
+            self.assertTrue(app.simulation_active())
+            with patch.object(app, "last_match_read", time.monotonic() - app.HTTP_OBSERVER_GRACE - 1):
+                self.assertFalse(app.simulation_active())

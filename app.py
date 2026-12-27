@@ -33,6 +33,8 @@ lock = asyncio.Lock()
 clients = set()
 IDLE_GRACE = max(0, min(float(os.getenv("IDLE_GRACE_SECONDS", "10")), 30))
 last_viewer_departure = None
+HTTP_OBSERVER_GRACE = max(0, min(float(os.getenv("HTTP_OBSERVER_GRACE_SECONDS", "15")), 30))
+last_match_read = None
 tasks = set()
 limits = defaultdict(deque)
 request_limits = OrderedDict()
@@ -170,9 +172,17 @@ def remove_client(q):
             last_viewer_departure = time.monotonic()
 
 
+def note_match_observation():
+    global last_match_read
+    last_match_read = time.monotonic()
+
+
 def simulation_active():
+    now = time.monotonic()
     return bool(clients) or (
-        last_viewer_departure is not None and time.monotonic() - last_viewer_departure < IDLE_GRACE
+        last_viewer_departure is not None and now - last_viewer_departure < IDLE_GRACE
+    ) or (
+        last_match_read is not None and now - last_match_read < HTTP_OBSERVER_GRACE
     )
 
 
@@ -418,6 +428,7 @@ async def me(u=Depends(user)):
 
 @app.get("/api/matches")
 async def matches():
+    note_match_observation()  # REST-only viewers/judges also keep match live.
     b = last_ball()
     i = b["innings"] if b else 1
     team = TEAMS[(i - 1) % 2]
@@ -448,6 +459,7 @@ async def delivery_history(id: str, since: int = 0):
     match(id)
     if since < 0:
         raise HTTPException(422, "since must be nonnegative")
+    note_match_observation()
     # Streaming response preserves the required full JSON contract but caps server memory.
     latest = last_ball()
     through = latest["seq"] if latest else 0

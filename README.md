@@ -22,7 +22,7 @@ cp .env.example .env
 python -m uvicorn app:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
-Open http://localhost:8000. The simulator publishes a delivery every 2.5 seconds while a WebSocket viewer is present (plus a configurable 10-second reconnect grace). No viewers means no background delivery writes after the grace ends; live deliveries resume on reconnect. Signup is free; create a fan in the UI. No fan or admin password is hardcoded in application code. The local admin email defaults to admin@example.test; set a strong ADMIN_PASSWORD in your local .env before first startup (the account is seeded once). Do not give judges administrator credentials unless requested; fan signup works. Test-only admin credentials in test/contract.py refer only to a temporary isolated test database.
+Open http://localhost:8000. The simulator publishes a delivery every 2.5 seconds while a WebSocket viewer is present (plus a configurable 10-second reconnect grace), or while a REST reader polls the matches/balls endpoint (15-second observation lease). No observers means no background delivery writes after the grace ends; live deliveries resume on reconnect. Signup is free; create a fan in the UI. No fan or admin password is hardcoded in application code. The local admin email defaults to admin@example.test; set a strong ADMIN_PASSWORD in your local .env before first startup (the account is seeded once). Do not give judges administrator credentials unless requested; fan signup works. Test-only admin credentials in test/contract.py refer only to a temporary isolated test database.
 
 ## Configure real LLM mode
 The application uses an OpenAI-compatible chat completions endpoint. Supply LLM_BASE_URL, LLM_MODEL and LLM_API_KEY via a local .env file or the host's secret manager. The default example targets Groq using openai/gpt-oss-20b. Status and aggregate provider results are available at /api/ai/status. Never commit an API key. Without one the app **explicitly runs in deterministic fallback mode**; the live simulator and grounded stats still work, but LLM-specific requirements are not fully verified until a provider key is configured. A provider outage or timeout falls back to a factual template, conservative rules, or stored-data retrieval.
@@ -33,7 +33,7 @@ The public deployment uses Render Free with a dedicated Neon PostgreSQL database
 - For PostgreSQL, set DATABASE_URL as a secret. Alternatively set DATABASE_PATH=/data/krikbuzz.sqlite3 and mount a persistent volume at /data; otherwise SQLite data may be lost on restart or redeploy.
 - Configure LLM credentials and a random ADMIN_PASSWORD as secrets.
 - Ensure PORT is provided by the host. Deploy, generate an HTTPS domain, verify /api/health and WSS from an unauthenticated/incognito browser.
-- Keep the demo reachable through 31 January. Free Render may cold-start; do not use a keep-awake ping. Simulator pauses after viewers leave. Host health checks and real visitors can still wake the database; free quota remains an operational limit.
+- Keep the demo reachable through 31 January. Free Render may cold-start; do not use a keep-awake ping. Simulator pauses after both the WebSocket and REST observation leases expire. This is a deliberate free-host trade-off: an unobserved match does not advance while idle; observed match endpoints and WebSocket sessions remain live. Host health checks and real visitors can still wake the database; free quota remains an operational limit.
 
 Docker locally: `docker compose up --build` with .env created first.
 

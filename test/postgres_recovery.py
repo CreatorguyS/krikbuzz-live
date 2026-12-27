@@ -68,7 +68,7 @@ async def main():
             conn.close()
 
     env = {**os.environ, "DATABASE_URL": svc, "KRIKBUZZ_TEST_MODE": "0", "LLM_API_KEY": "",
-           "BALL_INTERVAL": "0.2", "IDLE_GRACE_SECONDS": "0.4", "SIMULATOR_DISABLED": "0",
+           "BALL_INTERVAL": "0.2", "IDLE_GRACE_SECONDS": "0.4", "HTTP_OBSERVER_GRACE_SECONDS": "0.4", "SIMULATOR_DISABLED": "0",
            "ADMIN_PASSWORD": ""}
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app:app", "--host", "127.0.0.1",
@@ -87,9 +87,9 @@ async def main():
                 raise AssertionError("Postgres app failed startup")
 
             async def seq():
-                r = await c.get("/api/matches")
+                r = await c.get("/api/storage/status")
                 r.raise_for_status()
-                return r.json()["matches"][0]["lastSeq"]
+                return r.json()["lastSeq"]
 
             a = await seq()
             await asyncio.sleep(1)
@@ -139,6 +139,17 @@ async def main():
             async with websockets.connect(WS + str(before), proxy=None) as ws:
                 assert (await ball(ws))["seq"] == before + 1
             print("No viewers: no delivery writes; reconnect resumed ordered sequence.")
+            await asyncio.sleep(1)
+            baseline = await seq()
+            for _ in range(8):
+                await c.get("/api/matches")
+                await asyncio.sleep(.15)
+            assert await seq() > baseline, "REST-only match readers must also see advancing deliveries"
+            await asyncio.sleep(1)
+            paused = await seq()
+            await asyncio.sleep(1)
+            assert await seq() == paused, "Storage monitor must not keep simulator awake"
+            print("REST-only polling activated live balls; storage/health monitoring does not.")
     finally:
         proc.terminate()
         proc.wait(timeout=10)
