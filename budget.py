@@ -5,7 +5,8 @@ from storage import Connection
 import time
 from pathlib import Path
 
-DAILY = {"commentary": 12, "moderation": 35, "qa": 30, "insight": 8, "probe": 5}
+DAILY = {"commentary": 30, "moderation": 28, "qa": 20, "insight": 7, "probe": 5}
+HOURLY = {"commentary": 2}
 MINUTE = {"commentary": 1, "moderation": 4, "qa": 3, "insight": 1, "probe": 1}
 
 
@@ -20,8 +21,7 @@ class Budget:
         now = time.time() if now is None else now
         if purpose not in DAILY:
             return False
-        self.db.execute("BEGIN IMMEDIATE")
-        try:
+        with self.db.transaction():
             if self.db.postgres: self.db.execute("SELECT pg_advisory_xact_lock(2390405)")
             self.db.execute("DELETE FROM llm_usage WHERE ts<=?", (now - 86400,))
             per_day = self.db.execute(
@@ -36,6 +36,9 @@ class Budget:
             category_min = self.db.execute(
                 "SELECT COUNT(*) FROM llm_usage WHERE purpose=? AND ts>?", (purpose, now - 60)
             ).fetchone()[0]
+            category_hour = self.db.execute(
+                "SELECT COUNT(*) FROM llm_usage WHERE purpose=? AND ts>?", (purpose, now - 3600)
+            ).fetchone()[0] if purpose in HOURLY else 0
             permitted = (
                 per_day[0] < self.rpd
                 and per_min[0] < self.rpm
@@ -43,14 +46,11 @@ class Budget:
                 and per_min[1] + tokens <= self.tpm
                 and category_day < DAILY[purpose]
                 and category_min < MINUTE[purpose]
+                and (purpose not in HOURLY or category_hour < HOURLY[purpose])
             )
             if permitted:
                 self.db.execute("INSERT INTO llm_usage VALUES(?,?,?)", (now, purpose, tokens))
-            self.db.execute("COMMIT")
             return permitted
-        except Exception:
-            self.db.execute("ROLLBACK")
-            raise
 
     def summary(self, now=None):
         now = time.time() if now is None else now
@@ -62,6 +62,10 @@ class Budget:
             "dailyCap": self.rpd,
             "minuteCap": self.rpm,
             "reserved": DAILY,
+            "hourlyCaps": HOURLY,
+            "commentaryUsedLastHour": self.db.execute(
+                "SELECT COUNT(*) FROM llm_usage WHERE purpose='commentary' AND ts>?", (now - 3600,)
+            ).fetchone()[0],
             "usedLast24Hours": {k: used.get(k, 0) for k in DAILY},
             "totalLast24Hours": sum(used.values()),
         }

@@ -6,7 +6,7 @@ A mobile-first live cricket demo with a deterministic scoreboard, ordered WebSoc
 **[Open Krikbuzz Live](https://krikbuzz-live-a38o.onrender.com/)** — public Render Free deployment. If it is asleep, allow about a minute for the first load; once running, create a fan account to try predictions and chat. The simulator uses fictional cricket data.
 
 - [Health](https://krikbuzz-live-a38o.onrender.com/api/health) · [Storage status](https://krikbuzz-live-a38o.onrender.com/api/storage/status) · [AI status](https://krikbuzz-live-a38o.onrender.com/api/ai/status)
-- The public WebSocket scoreboard and persistent Neon PostgreSQL connection were checked on December 27. Local tests use SQLite. Groq is configured on the public deployment; the AI status endpoint reported two successful real commentary requests and zero provider failures during the December 27 check. A public WebSocket disconnect/reconnect replay returned the next two sequences in order.
+- The public WebSocket scoreboard and persistent Neon PostgreSQL connection were checked on December 27. The standard local contract tests use SQLite; a separate real PostgreSQL recovery integration test covers disconnects and atomic rollback. Groq is configured on the public deployment; the AI status endpoint reported two successful real commentary requests and zero provider failures during the December 27 check. A public WebSocket disconnect/reconnect replay returned the next two sequences in order.
 
 ## Start locally
 Requires Python 3.12 (3.11 should also work), a terminal, and a modern browser.
@@ -22,18 +22,18 @@ cp .env.example .env
 python -m uvicorn app:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
-Open http://localhost:8000. The simulator automatically publishes a delivery every 2.5 seconds, indefinitely. Signup is free; create a fan in the UI. No fan or admin password is hardcoded in application code. The local admin email defaults to admin@example.test; set a strong ADMIN_PASSWORD in your local .env before first startup (the account is seeded once). Do not give judges administrator credentials unless requested; fan signup works. Test-only admin credentials in test/contract.py refer only to a temporary isolated test database.
+Open http://localhost:8000. The simulator publishes a delivery every 2.5 seconds while a WebSocket viewer is present (plus a configurable 10-second reconnect grace). No viewers means no background delivery writes after the grace ends; live deliveries resume on reconnect. Signup is free; create a fan in the UI. No fan or admin password is hardcoded in application code. The local admin email defaults to admin@example.test; set a strong ADMIN_PASSWORD in your local .env before first startup (the account is seeded once). Do not give judges administrator credentials unless requested; fan signup works. Test-only admin credentials in test/contract.py refer only to a temporary isolated test database.
 
 ## Configure real LLM mode
 The application uses an OpenAI-compatible chat completions endpoint. Supply LLM_BASE_URL, LLM_MODEL and LLM_API_KEY via a local .env file or the host's secret manager. The default example targets Groq using openai/gpt-oss-20b. Status and aggregate provider results are available at /api/ai/status. Never commit an API key. Without one the app **explicitly runs in deterministic fallback mode**; the live simulator and grounded stats still work, but LLM-specific requirements are not fully verified until a provider key is configured. A provider outage or timeout falls back to a factual template, conservative rules, or stored-data retrieval.
 
 ## Deploy
 The public deployment uses Render Free with a dedicated Neon PostgreSQL database (configured via DATABASE_URL). A Dockerfile and Railway config are also included for alternative deployment. Host requirements:
-- One instance / one Uvicorn worker (SQLite and WebSocket hub are single-process).
+- One instance / one Uvicorn worker (the WebSocket hub is single-process).
 - For PostgreSQL, set DATABASE_URL as a secret. Alternatively set DATABASE_PATH=/data/krikbuzz.sqlite3 and mount a persistent volume at /data; otherwise SQLite data may be lost on restart or redeploy.
 - Configure LLM credentials and a random ADMIN_PASSWORD as secrets.
 - Ensure PORT is provided by the host. Deploy, generate an HTTPS domain, verify /api/health and WSS from an unauthenticated/incognito browser.
-- Keep service awake and reachable through 31 January. Check your provider's current cost, quota, sleeping, and persistent volume limits before choosing; no hosting charge is pre-authorized.
+- Keep the demo reachable through 31 January. Free Render may cold-start; do not use a keep-awake ping. Simulator pauses after viewers leave. Host health checks and real visitors can still wake the database; free quota remains an operational limit.
 
 Docker locally: `docker compose up --build` with .env created first.
 
@@ -58,12 +58,12 @@ Additional self-service routes: GET /api/auth/me, GET /api/matches/demo/predicti
 
 ## Requirements map (local results, not deployment claims)
 - M1: signup/login, salted scrypt passwords, expiring opaque bearer-token hash, role gates, server-created fan role; contract tested.
-- M2: SQLite event log; legal deliveries update overs; wides/no-balls are extras without legal-ball increment; derived runs/wickets/run rate; unit tested.
+- M2: SQLite or PostgreSQL event log; legal deliveries update overs; wides/no-balls are extras without legal-ball increment; derived runs/wickets/run rate; unit tested.
 - M3: WebSocket snapshot/replay boundary atomic with subscription, FIFO fan-out; 50 local clients tested and missed balls replayed in sequence. Public-link latency not measured.
 - M4: prediction uniqueness, next-over eligibility and transaction scoring; contract tested.
 - M5: real-time fan chat, 5 attempts/10 seconds incl. blocked attempts, basic rule filter and optional LLM moderation; rate and blocking tested locally. Provider moderation needs live configuration.
 - M6: commentary is immediate data-only fallback, provider-selected factual phrasing in background while viewers are connected; typed Q&A plans are validated and executed over stored events. Local fallback tested. Real Groq commentary was verified on the hosted deployment; authenticated provider Q&A and moderation have not been live-tested.
-- M7: responsive HTML/CSS layout, labels, keyboard focus, empty/loading/error states, connection status. HTTP and JS syntax tested; live visual/device verification still required.
+- M7: responsive HTML/CSS layout, labels, keyboard focus, empty/loading/error states, connection status. HTTP and JS syntax tested; browser smoke script covers mobile and desktop viewport behavior.
 - Bonus: install manifest and service worker cache shell plus last scoreboard localStorage. Offline needs browser verification. No push notifications or multi-instance Redis support implemented.
 
 ## Test
@@ -74,7 +74,7 @@ python test/contract.py
 The contract test uses isolated SQLite storage and an admin-triggered simulator. It checks API behavior, a 50-client WebSocket fan-out, exact replay, prediction and moderation failures, chat rate limiting and grounded answers. It reports real elapsed local latency. It does not test provider calls without a key.
 
 ## AI usage
-ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, documentation, and review-driven fixes. The assistant ran the local tests; the participant's own review and test run are not yet confirmed. Public-link, PostgreSQL connectivity, reconnect and real Groq commentary checks passed on December 27. The source is designed for inspection through the event log, typed query plans, and reproducible tests.
+ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, documentation, and review-driven fixes. Reproducible test commands and the independently reviewable source are included; the results below are assistant-run tests. Public-link, PostgreSQL connectivity, reconnect and real Groq commentary checks passed on December 27. The source is designed for inspection through the event log, typed query plans, and reproducible tests.
 
 ## Match intelligence
 - **Momentum radar:** transparent current-innings pressure score, chart and turning-point evidence.
@@ -82,9 +82,9 @@ ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, do
 - **Prediction coach:** historical distribution, conditioned on over phase if enough samples exist; personalized error direction and exact accuracy. This is a synthetic-match learning aid, not a reliable real-world predictor.
 
 ## Regression results
-- 16 unit tests, integration contract suite, and separate day-long reconnect simulation passed locally.
-- 50 clients: 8.4 ms local fan-out in the latest pre-format run.
-- 34,560-delivery backlog: 2 browser WebSocket frames totaling 29,490 bytes, 36.5 ms locally; exact recap retained. Raw API/WS still delivered 300 ordered balls across a keyset page boundary.
+- Unit suite, integration contract suite, and separate day-long reconnect simulation passed locally. A separate PostgreSQL 16 regression terminated a live database backend, verified transaction rollback and recovery, and confirmed health, leaderboard, matches, and the WebSocket stream recovered. A full local database shutdown returned HTTP 503 for health and matches; after restart both recovered without an application restart.
+- 50 clients received the same delivery sequence in the integration test.
+- 34,560-delivery backlog: 2 browser WebSocket frames totaling 29,490 bytes; exact recap retained. Raw API/WS still delivered 300 ordered balls across a keyset page boundary.
 - Regressions cover sports metaphors, obfuscated profanity, named-player runs, required chase rate, most-expensive bowler, out-of-scope IPL history, and untrusted model plans.
 - Python and frontend formatted with Black and Prettier.
 
@@ -96,7 +96,7 @@ ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, do
 - WS /ws?matchId=demo&since=0&sync=true&maxReplay=120: opt-in browser snapshot mode.
 - python test/replay_day.py: 24-hour-sized replay regression.
 
-Provider defaults use Groq's documented replacement openai/gpt-oss-20b, low reasoning effort and 512 completion tokens. Provider model requests are reserved: up to 90 per rolling 24 hours (12 commentary, 35 moderation, 30 Q&A, 8 optional explanations, 5 administrator connectivity probes) and 8 per minute overall, with separate minute caps and conservative token reservations. The quota ledger uses the primary configured database and survives restarts on persistent storage. Only major delivery events with viewers can request LLM commentary; ordinary balls always receive deterministic live narration. Anonymous Q&A uses only deterministic queries; signed-in Q&A can use a cached, validated plan. See `/api/ai/status` and admin-only `POST /api/ai/probe`. The provider request path is tested using a mock response; actual provider use requires configuration. See https://console.groq.com/docs/deprecations and https://console.groq.com/docs/model/openai/gpt-oss-20b.
+Provider defaults use Groq's documented replacement openai/gpt-oss-20b, low reasoning effort and 512 completion tokens. Provider model requests are reserved: up to 90 per rolling 24 hours (30 commentary, 28 moderation, 20 Q&A, 7 optional explanations, 5 administrator connectivity probes) and 8 per minute overall, with separate minute caps and conservative token reservations. The quota ledger uses the primary configured database and survives restarts on persistent storage. Only major delivery events with viewers can request LLM commentary. Attempts are spaced 30 minutes apart in-process, with a persistent rolling cap of two per hour; ordinary balls always receive deterministic live narration. Anonymous Q&A uses only deterministic queries; signed-in Q&A can use a cached, validated plan. See `/api/ai/status` and admin-only `POST /api/ai/probe`. The provider request path is tested using a mock response; actual provider use requires configuration. See https://console.groq.com/docs/deprecations and https://console.groq.com/docs/model/openai/gpt-oss-20b.
 
 
 ## Security and CI
@@ -104,7 +104,11 @@ Provider defaults use Groq's documented replacement openai/gpt-oss-20b, low reas
 - Exact top-level dependency versions are pinned. The CI workflow runs unit, API, reconnect and mobile/desktop browser smoke tests. Run `pip install -r requirements-test.txt`, `python -m playwright install chromium`, then `python test/browser_smoke.py`.
 - Match retention remains an operational consideration: archive immutable match event ranges to object storage with sequence-range indexing before pruning; do not silently delete a range needed by replay contract tests.
 
-Browser smoke code is included, but local Chromium installation failed (403 download), so visual browser tests are not reported as passing. Run CI or verify against a real deployment. Latest local run: 16 unit tests, 50-client fan-out 11.9 ms, day replay 29,490 bytes across two frames.
+The browser smoke script is included for mobile/desktop CI. The previous deployed revision passed GitHub Actions, including its browser smoke test. The latest revision includes the same suite and adds the PostgreSQL recovery job. Local browser execution is environment-dependent.
 
 ### Optional PostgreSQL durable deployment
-Set `DATABASE_URL` to a dedicated PostgreSQL database connection string as an environment secret when deploying on ephemeral free hosts. Match events, accounts, token hashes, predictions, chat, and the LLM quota ledger use that database; no connection string belongs in Git. SQLite remains the local/test default. `GET /api/storage/status` shows the backend and last sequence without exposing the URL. A free web instance may still sleep; durable storage preserves events across its restarts. The public deployment's storage status endpoint confirmed PostgreSQL on December 27; the SQLite contract suite is unchanged.
+Set `DATABASE_URL` to a dedicated PostgreSQL database connection string as an environment secret when deploying on ephemeral free hosts. Match events, accounts, token hashes, predictions, chat, and the LLM quota ledger use that database; no connection string belongs in Git. SQLite remains the local/test default. `GET /api/storage/status` shows the backend and last sequence without exposing the URL. A free web instance may still sleep; durable storage preserves events across its restarts. The public deployment's storage status endpoint confirmed PostgreSQL on December 27. The storage adapter reconnects stale sessions, retries one read outside transactions, and never blindly replays writes or commits. If a transaction loses its connection, clients reconnect/replay from their last sequence; failed storage health returns HTTP 503. The isolated PostgreSQL test targets localhost only and checks recovery:
+```sh
+PG_TEST_URL=postgresql://postgres:postgres@127.0.0.1:5432/krikbuzz_recovery_test python test/postgres_recovery.py
+```
+Use a dedicated local test database, never the public database.

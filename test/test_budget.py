@@ -14,16 +14,28 @@ class BudgetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = str(Path(d) / "quota.sqlite")
             b = Budget(path)
-            for i in range(30):
-                b.reserve("commentary", 300, now=1000 + i * 61)
-            self.assertEqual(b.summary(now=3000)["usedLast24Hours"]["commentary"], 12)
-            self.assertTrue(b.reserve("moderation", 300, now=3000))
-            self.assertTrue(b.reserve("qa", 300, now=3000))
-            self.assertTrue(b.reserve("probe", 300, now=3000))
+            for i in range(40):
+                b.reserve("commentary", 300, now=1000 + i * 1801)
+            now = 1000 + 39 * 1801
+            self.assertEqual(b.summary(now=now)["usedLast24Hours"]["commentary"], 30)
+            self.assertTrue(b.reserve("moderation", 300, now=now))
+            self.assertTrue(b.reserve("qa", 300, now=now))
+            self.assertTrue(b.reserve("probe", 300, now=now))
             reopened = Budget(path)
-            self.assertEqual(reopened.summary(now=3000)["usedLast24Hours"]["commentary"], 12)
-            self.assertFalse(reopened.reserve("commentary", 300, now=3000))
-            self.assertTrue(reopened.reserve("commentary", 300, now=90000))
+            self.assertEqual(reopened.summary(now=now)["usedLast24Hours"]["commentary"], 30)
+            self.assertFalse(reopened.reserve("commentary", 300, now=now))
+            self.assertTrue(reopened.reserve("commentary", 300, now=now + 86401))
+
+    def test_hourly_limit_persists_across_restarts(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "quota.sqlite")
+            b = Budget(path)
+            self.assertTrue(b.reserve("commentary", 500, now=100))
+            self.assertTrue(b.reserve("commentary", 500, now=1900))
+            self.assertFalse(Budget(path).reserve("commentary", 500, now=1959))
+            self.assertFalse(Budget(path).reserve("commentary", 500, now=2000))
+            self.assertTrue(Budget(path).reserve("commentary", 500, now=3701))
+            self.assertEqual(b.summary(now=3701)["commentaryUsedLastHour"], 2)
 
     def test_per_minute_and_no_borrowing(self):
         b = Budget(":memory:")
@@ -50,6 +62,9 @@ class MoreRegressions(unittest.IsolatedAsyncioTestCase):
                 ("How many sixes did Rohan Verma hit?", "sixes"),
                 ("Who got out?", ""),
                 ("How many runs in the last over?", "Over"),
+                ("Who is bowling?", "latest recorded delivery"),
+                ("How many dot balls?", "dot balls"),
+                ("What is Aarav Patel's strike rate?", "strike rate"),
             ]:
                 ans, source = await ai.answer(q, balls)
                 self.assertEqual(source, "deterministic", q)

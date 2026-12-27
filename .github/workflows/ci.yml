@@ -14,3 +14,28 @@ jobs:
       - run: python test/contract.py
       - run: python test/replay_day.py
       - run: python test/browser_smoke.py
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: krikbuzz_recovery_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d krikbuzz_recovery_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-test.txt
+      - run: python test/postgres_recovery.py
+        env:
+          PG_TEST_URL: postgresql://postgres:postgres@127.0.0.1:5432/krikbuzz_recovery_test

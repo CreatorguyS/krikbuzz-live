@@ -27,9 +27,13 @@ OPERATIONS = {
     "player conceded",
     "player wickets",
     "player balls",
+    "player strike rate",
+    "dot balls",
+    "current bowler",
     "target",
 }
 PLAYER_OPERATIONS = {
+    "player strike rate",
     "player runs",
     "player conceded",
     "player wickets",
@@ -82,8 +86,7 @@ def local_plan(question):
         if "wicket" in q:
             return plan("player wickets", player)
         if re.search(r"balls (?:did|has|faced)|deliveries faced|strike rate", q):
-            # Strike rate is not silently substituted with balls faced.
-            return None if "strike rate" in q else plan("player balls", player)
+            return plan("player strike rate" if "strike rate" in q else "player balls", player)
         if re.search(r"\bruns\b|\bscore(?:d)?\b", q):
             return plan("player runs", player)
         return None
@@ -102,6 +105,10 @@ def local_plan(question):
         return plan("top scorer")
     if re.search(r"\b(?:top bowler|best bowler|most wickets|leading bowler)\b", q):
         return plan("top bowler")
+    if re.search(r"\b(?:who is bowling|current bowler|who bowled the last (?:ball|delivery))\b", q):
+        return plan("current bowler")
+    if re.search(r"\bdot balls?\b", q):
+        return plan("dot balls")
     if re.search(r"\b(?:last over|previous over|last completed over)\b", q):
         return plan("last over")
     if re.search(r"\b(?:overs|balls) (?:are )?(?:left|remaining)\b", q):
@@ -168,6 +175,10 @@ def execute(plan, balls):
     if not balls:
         return "No deliveries have been recorded in this innings yet."
     latest = balls[-1]
+    if op == "current bowler":
+        return f'{latest["bowler"]} bowled the latest recorded delivery (over {latest["over"]}).'
+    if op == "dot balls":
+        return f'{sum(b["legal"] and b["runs"] == 0 for b in balls)} dot balls (legal deliveries with zero runs, including wicket balls) in this innings.'
     if op == "overs left":
         remaining = 0 if latest["inningsComplete"] else max(0, OVERS * 6 - latest["legalBalls"])
         return f"{remaining//6}.{remaining%6} overs ({remaining} legal balls) left in this innings."
@@ -214,7 +225,7 @@ def execute(plan, balls):
             if b[
                 (
                     "batter"
-                    if op in ("player runs", "player balls", "player sixes", "player fours")
+                    if op in ("player runs", "player balls", "player sixes", "player fours", "player strike rate")
                     else "bowler"
                 )
             ]
@@ -228,6 +239,10 @@ def execute(plan, balls):
             return f'{name} hit {sum(b["event"]==event for b in relevant)} {label} in this innings.'
         if op == "player runs":
             return f'{name} scored {sum(b["batterRuns"] for b in relevant)} runs in this innings.'
+        if op == "player strike rate":
+            faced = sum(b["legal"] for b in relevant)
+            runs = sum(b["batterRuns"] for b in relevant)
+            return (f"{name}'s strike rate: {100*runs/faced:.2f} ({runs} runs from {faced} legal deliveries)." if faced else f"No legal balls faced by {name} yet; strike rate is unavailable.")
         if op == "player balls":
             return f'{name} faced {sum(b["event"]!="WD" for b in relevant)} recorded deliveries excluding wides in this innings.'
         if op == "player conceded":

@@ -9,6 +9,7 @@ import time
 import unicodedata
 from collections import OrderedDict
 from budget import default_budget
+from storage import StorageUnavailable
 
 import httpx
 from qa import (
@@ -32,6 +33,7 @@ log = logging.getLogger("krikbuzz.ai")
 inflight = asyncio.Semaphore(3)
 quota = None
 provider_retry_until = 0.0
+commentary_retry_at = 0.0
 plan_cache = OrderedDict()
 
 
@@ -61,11 +63,16 @@ async def complete(system, user, *, json_mode=False, purpose="qa"):
         return None
     # Reserve pessimistic token cost before network I/O; categories cannot consume each other's daily allocation.
     estimated = (len(system.encode()) + len(user.encode())) // 2 + TOKEN_LIMIT
-    if (
-        time.monotonic() < provider_retry_until
-        or inflight.locked()
-        or not get_budget().reserve(purpose, estimated)
-    ):
+    try:
+        permitted = (
+            time.monotonic() >= provider_retry_until
+            and not inflight.locked()
+            and get_budget().reserve(purpose, estimated)
+        )
+    except StorageUnavailable:
+        # No budget ledger = no provider request. Use deterministic fallback.
+        permitted = False
+    if not permitted:
         health["budgetSkips"] += 1
         return None
     health["attempts"] += 1
@@ -128,6 +135,16 @@ def key_moment(ball):
     return bool(
         ball["wicket"] or ball["event"] == "6" or ball["overComplete"] or ball["inningsComplete"]
     )
+
+
+def claim_commentary_slot(now=None):
+    """Space attempts 30 minutes apart; the DB enforces the rolling hour cap."""
+    global commentary_retry_at
+    now = time.monotonic() if now is None else now
+    if now < commentary_retry_at:
+        return False
+    commentary_retry_at = now + 1800
+    return True
 
 
 async def commentary(ball):

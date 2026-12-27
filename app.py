@@ -6,7 +6,7 @@ from pathlib import Path
 from collections import defaultdict, deque, OrderedDict
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, Depends
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 from engine import new_ball, score, points, OVERS, BUCKETS, TEAMS
 from dotenv import load_dotenv
@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent / ".env")
 import ai
 import insights
-from storage import Connection
+from storage import Connection, StorageUnavailable
 
 ROOT = Path(__file__).parent
 DB_PATH = os.getenv("DATABASE_PATH", str(ROOT / "data" / "krikbuzz.sqlite3"))
@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL 
 """)
 lock = asyncio.Lock()
 clients = set()
+IDLE_GRACE = max(0, min(float(os.getenv("IDLE_GRACE_SECONDS", "10")), 30))
+last_viewer_departure = None
 tasks = set()
 limits = defaultdict(deque)
 request_limits = OrderedDict()
@@ -160,13 +162,37 @@ def chat_history():
     ]
 
 
+def remove_client(q):
+    global last_viewer_departure
+    if q in clients:
+        clients.discard(q)
+        if not clients:
+            last_viewer_departure = time.monotonic()
+
+
+def simulation_active():
+    return bool(clients) or (
+        last_viewer_departure is not None and time.monotonic() - last_viewer_departure < IDLE_GRACE
+    )
+
+
+def force_reconnect():
+    # A commit failure may have persisted a ball that was not broadcast. Force
+    # clients to reconnect using their last acknowledged seq before more ticks.
+    for q in list(clients):
+        remove_client(q)
+        while not q.empty():
+            q.get_nowait()
+        q.put_nowait(None)
+
+
 def broadcast(event):
     # Called only while holding lock; queues maintain exact send order.
     for q in list(clients):
         try:
             q.put_nowait(event)
         except asyncio.QueueFull:
-            clients.discard(q)
+            remove_client(q)
             while not q.empty():
                 q.get_nowait()
             q.put_nowait(None)  # Disconnect slow clients; reconnect catches up via seq.
@@ -175,7 +201,12 @@ def broadcast(event):
 def spawn(coro):
     t = asyncio.create_task(coro)
     tasks.add(t)
-    t.add_done_callback(tasks.discard)
+    def finished(task):
+        tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            print("Background task error:", type(task.exception()).__name__, flush=True)
+
+    t.add_done_callback(finished)
 
 
 async def generate_commentary(b):
@@ -190,8 +221,10 @@ async def generate_commentary(b):
         broadcast({"type": "commentary", "seq": b["seq"], "commentary": text, "source": source})
 
 
-async def tick():
+async def tick(only_when_viewed=False):
     async with lock:
+        if only_when_viewed and not simulation_active():
+            return None
         last = last_ball()
         innings = last["innings"] + int(last["inningsComplete"]) if last else 1
         prev = inning_balls(innings)
@@ -201,36 +234,35 @@ async def tick():
             if first:
                 target = first[-1]["score"]["runs"] + 1
         b = new_ball(last["seq"] + 1 if last else 1, innings, prev, target=target)
-        has_viewers = bool(clients) and ai.key_moment(b)
+        has_viewers = bool(clients) and ai.ENABLED and ai.key_moment(b) and ai.claim_commentary_slot()
         b.update(
             timestamp=time.time(),
             commentary=ai.commentary_options(b)[0],
-            commentarySource="pending" if ai.ENABLED and has_viewers else "template",
+            commentarySource="pending" if has_viewers else "template",
         )
-        db.execute("BEGIN IMMEDIATE")
         try:
-            db.execute(
-                "INSERT INTO balls VALUES(?,?,?,?)", (b["seq"], innings, b["over"], json.dumps(b))
-            )
-            if b["overComplete"] or b["inningsComplete"]:
-                total = sum(x["runs"] for x in prev + [b] if x["over"] == b["over"])
-                for p in rows(
-                    "SELECT user_id,bucket FROM predictions WHERE innings=? AND over_num=?",
-                    innings,
-                    b["over"],
-                ):
-                    db.execute(
-                        "UPDATE predictions SET points=? WHERE user_id=? AND innings=? AND over_num=?",
-                        (points(p["bucket"], total), p["user_id"], innings, b["over"]),
-                    )
-            db.execute("COMMIT")
-        except Exception:
-            db.execute("ROLLBACK")
+            with db.transaction():
+                db.execute(
+                    "INSERT INTO balls VALUES(?,?,?,?)", (b["seq"], innings, b["over"], json.dumps(b))
+                )
+                if b["overComplete"] or b["inningsComplete"]:
+                    total = sum(x["runs"] for x in prev + [b] if x["over"] == b["over"])
+                    for p in rows(
+                        "SELECT user_id,bucket FROM predictions WHERE innings=? AND over_num=?",
+                        innings,
+                        b["over"],
+                    ):
+                        db.execute(
+                            "UPDATE predictions SET points=? WHERE user_id=? AND innings=? AND over_num=?",
+                            (points(p["bucket"], total), p["user_id"], innings, b["over"]),
+                        )
+        except StorageUnavailable:
+            force_reconnect()
             raise
         broadcast(b)
         if b["overComplete"] or b["inningsComplete"]:
             broadcast({"type": "leaderboard", "leaderboard": leaderboard()})
-    if ai.ENABLED and has_viewers:
+    if has_viewers:
         spawn(generate_commentary(b))
     return b
 
@@ -238,7 +270,11 @@ async def tick():
 async def simulate_forever():
     while True:
         try:
-            await tick()
+            await tick(only_when_viewed=True)
+        except StorageUnavailable:
+            async with lock:
+                force_reconnect()
+            print("Simulator: storage temporarily unavailable", flush=True)
         except Exception as e:
             print("Simulator error:", type(e).__name__, flush=True)
         await asyncio.sleep(INTERVAL)
@@ -265,6 +301,11 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Krikbuzz Live", lifespan=lifespan)
+
+
+@app.exception_handler(StorageUnavailable)
+async def storage_unavailable(request, exc):
+    return JSONResponse({"detail": "Storage temporarily unavailable; retry shortly."}, status_code=503)
 
 
 @app.middleware("http")
@@ -310,7 +351,11 @@ async def storage_status():
     return {"backend":"postgresql" if DB_URL else "sqlite","lastSeq":b["seq"] if b else 0,"persistentRemote":bool(DB_URL)}
 
 @app.get("/api/health")
-def health():
+async def health():
+    try:
+        db.execute("SELECT 1").fetchone()
+    except (StorageUnavailable, sqlite3.Error):
+        return JSONResponse({"status": "unavailable", "database": "unavailable"}, status_code=503)
     return {"status": "ok"}
 
 
@@ -639,7 +684,11 @@ async def ws(
     # Capture only a high-water mark under the lock and register live delivery queue.
     # Use bounded keyset pages outside the lock for the full, judge-compatible replay.
     async with lock:
-        latest = last_ball()
+        try:
+            latest = last_ball()
+        except StorageUnavailable:
+            await socket.close(code=1013)
+            return
         through = latest["seq"] if latest else 0
         snapshot_mode = bool(
             sync
@@ -648,13 +697,17 @@ async def ws(
         )
         snapshot_tail = []
         if snapshot_mode:
-            snapshot_tail = [
-                json.loads(r["json"])
-                for r in rows(
-                    "SELECT json FROM (SELECT seq,json FROM balls WHERE seq<=? ORDER BY seq DESC LIMIT 60) ORDER BY seq",
-                    through,
-                )
-            ]
+            try:
+                snapshot_tail = [
+                    json.loads(r["json"])
+                    for r in rows(
+                        "SELECT json FROM (SELECT seq,json FROM balls WHERE seq<=? ORDER BY seq DESC LIMIT 60) ORDER BY seq",
+                        through,
+                    )
+                ]
+            except StorageUnavailable:
+                await socket.close(code=1013)
+                return
         clients.add(q)
 
     async def sender():
@@ -708,10 +761,15 @@ async def ws(
         done, pending = await asyncio.wait(workers, return_when=asyncio.FIRST_COMPLETED)
         for t in done:
             t.result()
+    except StorageUnavailable:
+        try:
+            await socket.close(code=1013)
+        except RuntimeError:
+            pass
     except (WebSocketDisconnect, RuntimeError, asyncio.CancelledError):
         pass
     finally:
-        clients.discard(q)
+        remove_client(q)
         for t in workers:
             t.cancel()
         await asyncio.gather(*workers, return_exceptions=True)
