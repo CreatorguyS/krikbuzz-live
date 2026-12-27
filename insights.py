@@ -1,7 +1,7 @@
 """Evidence-only fan intelligence. Algorithms never assume a real-world match probability."""
 
 from collections import Counter, defaultdict, deque
-from engine import BUCKETS, bucket
+from engine import BUCKETS, OVERS, bucket, score
 
 
 def summarize_over(group):
@@ -66,6 +66,7 @@ def momentum(balls):
                 "over": b["over"],
                 "ball": b["ball"],
                 "event": b["event"],
+                "legal": b["legal"],
                 "index": value,
                 "recentRuns": runs,
                 "recentWickets": wickets,
@@ -248,3 +249,48 @@ def coach(overs, history, next_over=None):
         "personal": personal,
         "method": "Add-one smoothing on the last 120 completed overs; includes synthetic matches only.",
     }
+
+
+# Counterfactuals change one legal delivery and freeze the timeline immediately
+# after it. They are not simulations of the rest of the match.
+WHAT_IF_OUTCOMES = ("0", "1", "2", "3", "4", "6", "W")
+
+
+def what_if(prefix, outcome):
+    if not prefix or outcome not in WHAT_IF_OUTCOMES:
+        raise ValueError("Choose a recorded legal ball and a valid alternative.")
+    actual_ball = prefix[-1]
+    if not actual_ball["legal"]:
+        raise ValueError("Choose a legal delivery; wides/no-balls change legal-ball counting.")
+    if any(b["innings"] != actual_ball["innings"] for b in prefix):
+        raise ValueError("The selected snapshot must contain a single innings.")
+    alt = dict(actual_ball, event=outcome, runs=int(outcome) if outcome.isdigit() else 0,
+               batterRuns=int(outcome) if outcome.isdigit() else 0, extras=0,
+               wicket=int(outcome == "W"), legal=1)
+    before = prefix[:-1]
+    target = (actual_ball.get("chase") or {}).get("target")
+
+    def snapshot(balls):
+        st = score(balls)
+        pressure = momentum(balls)["index"]
+        chase = None
+        if target is not None:
+            remaining = max(0, OVERS * 6 - st["legalBalls"])
+            needed = max(0, target - st["runs"])
+            ending = needed == 0 or remaining == 0 or st["wickets"] >= 10
+            chase = {"target": target, "runsNeeded": needed, "ballsRemaining": remaining,
+                     "requiredRunRate": round(needed * 6 / remaining, 2) if not ending else None,
+                     "state": "target reached" if needed == 0 else "innings ended" if ending else "chase active"}
+        return {"score": st, "momentum": pressure, "chase": chase}
+
+    actual = snapshot(prefix)
+    hypothetical = snapshot(before + [alt])
+    delta = {"runs": hypothetical["score"]["runs"] - actual["score"]["runs"],
+             "wickets": hypothetical["score"]["wickets"] - actual["score"]["wickets"],
+             "momentum": hypothetical["momentum"] - actual["momentum"]}
+    return {"source": "deterministic-counterfactual", "asOfSeq": actual_ball["seq"],
+            "innings": actual_ball["innings"], "over": actual_ball["over"], "ball": actual_ball["ball"],
+            "batter": actual_ball["batter"], "bowler": actual_ball["bowler"], "team": actual_ball["teamShort"],
+            "actualEvent": actual_ball["event"], "alternativeEvent": outcome,
+            "beforeScore": score(before), "actual": actual, "hypothetical": hypothetical, "delta": delta,
+            "assumption": "Only this legal delivery changes. The comparison ends here; later deliveries, strike rotation and the real match are not modified. This is not a win forecast."}

@@ -6,7 +6,7 @@ A mobile-first live cricket demo with a deterministic scoreboard, ordered WebSoc
 **[Open Krikbuzz Live](https://krikbuzz-live-a38o.onrender.com/)** — public Render Free deployment. If it is asleep, allow about a minute for the first load; once running, create a fan account to try predictions and chat. The simulator uses fictional cricket data.
 
 - [Health](https://krikbuzz-live-a38o.onrender.com/api/health) · [Storage status](https://krikbuzz-live-a38o.onrender.com/api/storage/status) · [AI status](https://krikbuzz-live-a38o.onrender.com/api/ai/status)
-- The public WebSocket scoreboard and persistent Neon PostgreSQL connection were checked on December 27. The standard local contract tests use SQLite; a separate real PostgreSQL recovery integration test covers disconnects and atomic rollback. Groq is configured on the public deployment; the AI status endpoint reported two successful real commentary requests and zero provider failures during the December 27 check. A public WebSocket disconnect/reconnect replay returned the next two sequences in order.
+- The public WebSocket scoreboard and persistent Neon PostgreSQL connection were checked on December 27. The standard local contract tests use SQLite; a separate real PostgreSQL recovery integration test covers disconnects and atomic rollback. Groq is configured on the public deployment; the AI status endpoint reported two successful real commentary requests and zero provider failures during the December 27 check. A public WebSocket disconnect/reconnect replay returned the next two sequences in order. A clearly labeled Release QA fan account completed signup, duplicate and invalid-login checks, scoring and leaderboard, real Groq moderation and a real typed query-planner answer, chat persistence, admin access rejection and logout/token revocation.
 
 ## Start locally
 Requires Python 3.12 (3.11 should also work), a terminal, and a modern browser.
@@ -79,6 +79,7 @@ ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, do
 ## Match intelligence
 - **Momentum radar:** transparent current-innings pressure score, chart and turning-point evidence.
 - **Missed match recap:** exact cursor range, aggregated runs/wickets/boundaries and highlighted deliveries. For long reconnects the browser explicitly requests a bounded snapshot while the standard API and WebSocket contracts still stream every missed ball.
+- **What-if Ball Lab:** replace one recorded legal delivery with a hypothetical dot, boundary or wicket and compare the exact score, momentum, and chase pressure at that sequence. The stored event log is never modified, future balls are not replayed, no win probability is invented, and no LLM requests are spent.
 - **Prediction coach:** historical distribution, conditioned on over phase if enough samples exist; personalized error direction and exact accuracy. This is a synthetic-match learning aid, not a reliable real-world predictor.
 
 ## Regression results
@@ -91,6 +92,7 @@ ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, do
 ### Additional endpoints
 - GET /api/ai/status: model configuration and aggregate success/failure counters (no secrets).
 - GET /api/matches/demo/momentum?explain=true
+- GET /api/matches/demo/what-if?seq=123&outcome=6: read-only comparison at one recorded legal ball
 - GET /api/matches/demo/recap?since=10&until=20&explain=true
 - GET /api/matches/demo/prediction-coach
 - WS /ws?matchId=demo&since=0&sync=true&maxReplay=120: opt-in browser snapshot mode.

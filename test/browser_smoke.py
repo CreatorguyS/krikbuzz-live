@@ -49,6 +49,11 @@ def test_ui():
                 "() => (JSON.parse(localStorage.getItem('krikbuzz-score') || 'null')?.ball?.seq || 0) > 0",
                 timeout=12000,
             )
+            expect(page.locator("#whatif-run")).to_be_enabled(timeout=12000)
+            page.locator("#whatif-run").click()
+            expect(page.locator("#whatif-results")).to_be_visible(timeout=10000)
+            expect(page.locator("#whatif-status")).to_contain_text("Pinned to delivery #")
+            expect(page.locator("#whatif-assumption")).to_contain_text("not a win forecast")
             before = page.evaluate("JSON.parse(localStorage.getItem('krikbuzz-score')).ball.seq")
             page.close()
             # The test must exercise a real missed delivery during the short
@@ -72,7 +77,12 @@ def test_ui():
             d.goto(URL)
             expect(d.locator("#connection")).to_contain_text("Connected", timeout=15000)
             expect(d.locator("#radar-value")).not_to_contain_text("—", timeout=10000)
-            print("Desktop viewport connected and momentum rendered.")
+            expect(d.locator("#whatif-run")).to_be_enabled(timeout=12000)
+            d.locator("#whatif-outcome").select_option("W")
+            d.locator("#whatif-run").click()
+            expect(d.locator("#whatif-results")).to_be_visible(timeout=10000)
+            expect(d.locator("#whatif-cards")).to_contain_text("What if · W")
+            print("Desktop viewport connected, momentum rendered, and what-if lab passed.")
         finally:
             browser.close()
 

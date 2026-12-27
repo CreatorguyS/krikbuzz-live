@@ -115,6 +115,23 @@ async def main():
                     response = await c.get(endpoint)
                     assert response.status_code == 200, (endpoint, response.status_code)
                 print("Killed live PostgreSQL session: matches, leaderboard, health and delivery stream recovered.")
+                # Query a legal event from the persistent PostgreSQL store; the
+                # counterfactual must read but never change the archived score.
+                recent = (await c.get("/api/matches/demo/balls", params={"since": max(0, a - 1)})).json()["balls"]
+                legal = next((b for b in reversed(recent) if b["legal"]), None)
+                if legal is None:
+                    async with websockets.connect(WS + str(await seq()), proxy=None) as more:
+                        for _ in range(30):
+                            candidate = await ball(more)
+                            if candidate["legal"]:
+                                legal = candidate
+                                break
+                assert legal is not None
+                scenario = await c.get("/api/matches/demo/what-if", params={"seq": legal["seq"], "outcome": "6"})
+                assert scenario.status_code == 200, scenario.text
+                assert scenario.json()["actual"]["score"] == legal["score"]
+                assert scenario.json()["delta"]["runs"] == 6 - legal["runs"]
+                print("PostgreSQL counterfactual returned exact historical score and delta.")
             await asyncio.sleep(1)
             before = await seq()
             await asyncio.sleep(1)

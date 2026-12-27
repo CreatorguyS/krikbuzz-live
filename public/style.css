@@ -1099,3 +1099,18 @@ dialog input {
   font-weight: 700;
   letter-spacing: 0;
 }
+
+/* Compact counterfactual comparison inside the existing momentum panel. */
+.whatif-panel { margin-top: 16px; padding: 15px; border: 1px solid #344b5b; border-radius: 12px; background: #101d29; }
+.whatif-head { margin-bottom: 8px; }
+.whatif-head h3 { font-size: 17px; margin: 4px 0 0; }
+.whatif-controls { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; margin: 12px 0; }
+.whatif-controls label { font-size: 12px; color: #d2deea; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.whatif-controls select { width: 100%; min-height: 40px; background: #142636; border: 1px solid #405567; color: #e0edf6; padding: 8px; border-radius: 8px; font: inherit; }
+.whatif-controls select:focus-visible { outline: 2px solid #75efad; outline-offset: 2px; }
+.whatif-controls button { min-height: 40px; }
+.whatif-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.whatif-metric { background: #172736; border: 1px solid #334b5d; border-radius: 10px; padding: 12px; }
+.whatif-metric strong { display: block; margin-top: 5px; font-size: 23px; color: #e6eef5; }
+.whatif-metric:nth-child(2) strong { color: #75efad; }
+@media (max-width: 650px) { .whatif-controls { grid-template-columns: 1fr; } .whatif-controls button { width: 100%; } .whatif-metric strong { font-size: 17px; } .whatif-head { flex-wrap: wrap; } }

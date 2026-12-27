@@ -588,6 +588,25 @@ async def momentum(id: str, request: Request, explain: bool = False):
     return result
 
 
+@app.get("/api/matches/{id}/what-if")
+async def what_if_delivery(id: str, seq: int, outcome: str):
+    match(id)
+    if seq < 1 or outcome not in insights.WHAT_IF_OUTCOMES:
+        raise HTTPException(422, "Choose a valid delivery sequence and alternative outcome")
+    selected = row("SELECT innings,json FROM balls WHERE seq=?", seq)
+    if not selected:
+        raise HTTPException(404, "Delivery not found")
+    prefix = [
+        json.loads(r["json"]) for r in rows(
+            "SELECT json FROM balls WHERE innings=? AND seq<=? ORDER BY seq", selected["innings"], seq
+        )
+    ]
+    try:
+        return insights.what_if(prefix, outcome)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
 @app.get("/api/matches/{id}/recap")
 async def missed_recap(
     id: str, request: Request, since: int = 0, until: int | None = None, explain: bool = False

@@ -1,4 +1,4 @@
-const CACHE = "krikbuzz-v2";
+const CACHE = "krikbuzz-v3";
 const assets = [
   "/",
   "/assets/style.css",

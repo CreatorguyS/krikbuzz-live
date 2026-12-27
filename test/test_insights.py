@@ -1,7 +1,8 @@
 import unittest, random
 from unittest.mock import AsyncMock, patch
 from engine import new_ball
-from insights import full_overs, momentum, recap, coach
+from insights import full_overs, momentum, recap, coach, what_if
+from copy import deepcopy
 from ai import factual_insight
 
 
@@ -50,6 +51,39 @@ class InsightsTests(unittest.TestCase):
         self.assertEqual(d["fours"], sum(b["event"] == "4" for b in selected))
         self.assertTrue(all(15 < h["seq"] <= 49 for h in d["highlights"]))
         self.assertEqual(recap([], 49, 49)["deliveries"], 0)
+
+    def test_what_if_exact_and_read_only(self):
+        balls = make_data(150)
+        actual = next(b for b in balls if b["wicket"])
+        prefix = [b for b in balls if b["innings"] == actual["innings"] and b["seq"] <= actual["seq"]]
+        original = deepcopy(prefix)
+        result = what_if(prefix, "6")
+        self.assertEqual(prefix, original)
+        self.assertEqual(result["actual"]["score"], actual["score"])
+        self.assertEqual(result["delta"]["runs"], 6)
+        self.assertEqual(result["delta"]["wickets"], -1)
+        self.assertEqual(result["hypothetical"]["score"]["legalBalls"], actual["score"]["legalBalls"])
+        self.assertEqual(result["asOfSeq"], actual["seq"])
+        self.assertEqual(result["source"], "deterministic-counterfactual")
+        same = what_if(prefix, "W")
+        self.assertEqual(same["delta"], {"runs": 0, "wickets": 0, "momentum": 0})
+        self.assertEqual(same["actual"], same["hypothetical"])
+
+    def test_what_if_chase_finish_and_invalid_event(self):
+        class Fixed:
+            def __init__(self, event): self.event = event
+            def choices(self, *args): return [self.event]
+        b = new_ball(1, 2, [], Fixed("1"), target=5)
+        result = what_if([b], "6")
+        self.assertEqual(result["actual"]["chase"]["runsNeeded"], 4)
+        self.assertEqual(result["hypothetical"]["chase"]["runsNeeded"], 0)
+        self.assertEqual(result["hypothetical"]["chase"]["state"], "target reached")
+        self.assertIsNone(result["hypothetical"]["chase"]["requiredRunRate"])
+        self.assertEqual(result["actual"]["chase"]["ballsRemaining"], 29)
+        self.assertEqual(result["hypothetical"]["chase"]["ballsRemaining"], 29)
+        wide = new_ball(1, 2, [], Fixed("WD"), target=5)
+        for prefix, outcome in [([wide], "6"), ([b], "WD"), ([], "6")]:
+            with self.assertRaises(ValueError): what_if(prefix, outcome)
 
     def test_empirical_probs_and_bias(self):
         overs = full_overs(make_data(150))

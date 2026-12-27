@@ -115,6 +115,18 @@ async def run():
             radar = (await c.get(m + "/momentum")).json()
             assert radar["asOfSeq"] == 11 and 0 <= radar["index"] <= 100 and radar["points"]
             assert radar["source"] == "deterministic"
+            legal = next(b for b in reversed(history) if b["legal"])
+            scenario = (await c.get(m + "/what-if", params={"seq": legal["seq"], "outcome": "6"}))
+            assert scenario.status_code == 200, scenario.text
+            comparison = scenario.json()
+            assert comparison["asOfSeq"] == legal["seq"]
+            assert comparison["actual"]["score"] == legal["score"]
+            assert comparison["delta"]["runs"] == 6 - legal["runs"]
+            assert (await c.get(m + "/what-if", params={"seq": 100000000, "outcome": "6"})).status_code == 404
+            assert (await c.get(m + "/what-if", params={"seq": legal["seq"], "outcome": "WD"})).status_code == 422
+            again = (await c.get(m + "/balls?since=1")).json()["balls"]
+            assert again == history, "What-if must never mutate stored deliveries"
+            print("Counterfactual ball lab: exact score, sequence, validation and read-only audit passed.")
             expl = (await c.get(m + "/momentum?explain=true")).json()
             assert expl["explanation"]
             generic = (await c.get(m + "/prediction-coach")).json()

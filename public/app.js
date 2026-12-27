@@ -149,7 +149,79 @@ function renderMomentum(d) {
     );
     turns.append(chip);
   }
+  refreshWhatIfChoices(d);
 }
+
+let whatIfKey = "", whatIfPending = false;
+function refreshWhatIfChoices(d) {
+  const sel = $("whatif-seq");
+  if (!sel) return;
+  const prior = sel.value;
+  const eligible = new Map();
+  for (const p of [...d.turningPoints, ...d.points.slice(-8).reverse()]) {
+    if (p.legal && !eligible.has(p.seq)) eligible.set(p.seq, p);
+  }
+  const choices = [...eligible.values()];
+  const key = choices.map(p => p.seq).join(",");
+  if (key === whatIfKey) return;
+  whatIfKey = key;
+  // Do not disrupt native select interaction while the match advances.
+  const focused = document.activeElement === sel;
+  if (focused && prior) { whatIfKey = ""; return; }
+  sel.replaceChildren();
+  if (!choices.length) {
+    sel.append(new Option("Waiting for a legal ball…", ""));
+  } else {
+    for (const p of choices) sel.append(new Option(
+      "Over " + p.over + "." + p.ball + " • " + p.event + " • #" + p.seq, String(p.seq)
+    ));
+    if (eligible.has(Number(prior))) sel.value = prior;
+  }
+  sel.disabled = !choices.length;
+  $("whatif-run").disabled = !choices.length || whatIfPending;
+}
+const signedDelta = (n) => (n > 0 ? "+" : "") + n;
+$("whatif-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const seq = $("whatif-seq").value;
+  if (!seq || whatIfPending) return;
+  whatIfPending = true;
+  const outcome = $("whatif-outcome").value;
+  const btn = $("whatif-run");
+  btn.disabled = true;
+  status("whatif-status", "Calculating the recorded snapshot…");
+  try {
+    const d = await api(root + "/what-if?seq=" + encodeURIComponent(seq) + "&outcome=" + encodeURIComponent(outcome));
+    const cards = $("whatif-cards");
+    cards.replaceChildren();
+    for (const [label, snapshot] of [
+      ["Actual · " + d.actualEvent, d.actual],
+      ["What if · " + d.alternativeEvent, d.hypothetical]
+    ]) {
+      const card = node("div", "whatif-metric");
+      card.append(node("span", "small-label", label),
+        node("strong", null, d.team + " " + snapshot.score.runs + "/" + snapshot.score.wickets),
+        node("p", "hint", snapshot.score.runRate + " RPO · Momentum " + snapshot.momentum + "/100"));
+      if (snapshot.chase) {
+        const chase = snapshot.chase;
+        card.append(node("p", "hint", chase.runsNeeded + " needed from " + chase.ballsRemaining +
+          " balls" + (chase.requiredRunRate !== null ? " · RRR " + chase.requiredRunRate : " · " + chase.state)));
+      }
+      cards.append(card);
+    }
+    $("whatif-results").hidden = false;
+    status("whatif-status", "Pinned to delivery #" + d.asOfSeq + " · " + d.batter + " vs " + d.bowler);
+    setText("whatif-delta", signedDelta(d.delta.runs) + " runs · " + signedDelta(d.delta.wickets) +
+      " wickets · " + signedDelta(d.delta.momentum) + " momentum points");
+    setText("whatif-assumption", d.assumption);
+  } catch (e) {
+    $("whatif-results").hidden = true;
+    status("whatif-status", e.message, true);
+  } finally {
+    whatIfPending = false;
+    btn.disabled = !$("whatif-seq").value;
+  }
+};
 async function loadMomentum(explain = false) {
   if (radarInFlight && !explain) return;
   if (!explain) radarInFlight = true;

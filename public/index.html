@@ -129,6 +129,31 @@
         </p>
         <p id="momentum-ai-answer" class="insight-explanation" hidden role="status"></p>
         <div id="momentum-turns" class="highlight-chips" aria-label="Largest momentum swings"></div>
+        <div class="whatif-panel" aria-labelledby="whatif-title">
+          <div class="panel-head whatif-head">
+            <div>
+              <span class="small-label">EXPERIMENT · EVIDENCE ONLY</span>
+              <h3 id="whatif-title">What-if ball lab</h3>
+            </div>
+            <span class="pill">No AI quota used</span>
+          </div>
+          <p class="description">Change one recorded legal ball and compare how the score, momentum and chase would have looked at that exact instant.</p>
+          <form id="whatif-form" class="whatif-controls">
+            <label for="whatif-seq">Recorded delivery
+              <select id="whatif-seq" required disabled><option value="">Waiting for a legal ball…</option></select>
+            </label>
+            <label for="whatif-outcome">Instead of that ball…
+              <select id="whatif-outcome"><option value="0">Dot ball</option><option value="1">Single</option><option value="2">Two runs</option><option value="3">Three runs</option><option value="4">Four</option><option value="6" selected>Six</option><option value="W">Wicket</option></select>
+            </label>
+            <button type="submit" class="sub-button" id="whatif-run" disabled>Compare outcomes ↗</button>
+          </form>
+          <p class="hint" role="status" id="whatif-status">Select a delivery to compare. The live match remains unchanged.</p>
+          <div id="whatif-results" hidden>
+            <div class="whatif-grid" id="whatif-cards"></div>
+            <p class="insight-explanation" id="whatif-delta"></p>
+            <p class="hint" id="whatif-assumption"></p>
+          </div>
+        </div>
       </section>
       <div class="grid">
         <section class="panel feed-panel" aria-labelledby="feed-heading">
