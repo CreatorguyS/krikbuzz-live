@@ -1,6 +1,13 @@
 # Krikbuzz Live
 A mobile-first live cricket demo with a deterministic scoreboard, ordered WebSocket replay, prediction scoring, fan chat and data-grounded AI. The fictional teams and match are synthetic, not actual cricket data.
 
+## Live demo
+
+**[Open Krikbuzz Live](https://krikbuzz-live-a38o.onrender.com/)** — public Render Free deployment. If it is asleep, allow about a minute for the first load; once running, create a fan account to try predictions and chat. The simulator uses fictional cricket data.
+
+- [Health](https://krikbuzz-live-a38o.onrender.com/api/health) · [Storage status](https://krikbuzz-live-a38o.onrender.com/api/storage/status) · [AI status](https://krikbuzz-live-a38o.onrender.com/api/ai/status)
+- The public WebSocket scoreboard and persistent Neon PostgreSQL connection were checked on December 27. Local tests use SQLite. Real LLM responses require a configured provider; see AI status for the live mode. Provider verification is still pending.
+
 ## Start locally
 Requires Python 3.12 (3.11 should also work), a terminal, and a modern browser.
 
@@ -21,9 +28,9 @@ Open http://localhost:8000. The simulator automatically publishes a delivery eve
 The application uses an OpenAI-compatible chat completions endpoint. Supply LLM_BASE_URL, LLM_MODEL and LLM_API_KEY via a local .env file or the host's secret manager. The default example targets Groq using openai/gpt-oss-20b. Status and aggregate provider results are available at /api/ai/status. Never commit an API key. Without one the app **explicitly runs in deterministic fallback mode**; the live simulator and grounded stats still work, but LLM-specific requirements are not fully verified until a provider key is configured. A provider outage or timeout falls back to a factual template, conservative rules, or stored-data retrieval.
 
 ## Deploy
-A Dockerfile and Railway config are included. Deploy a fresh **public GitHub repository**, then choose a host that supports a continuously running Python process, WebSockets, and a persistent writable volume. Host requirements:
+The public deployment uses Render Free with a dedicated Neon PostgreSQL database (configured via DATABASE_URL). A Dockerfile and Railway config are also included for alternative deployment. Host requirements:
 - One instance / one Uvicorn worker (SQLite and WebSocket hub are single-process).
-- Set DATABASE_PATH=/data/krikbuzz.sqlite3 and mount a persistent volume at /data; otherwise data may be lost on restart or redeploy.
+- For PostgreSQL, set DATABASE_URL as a secret. Alternatively set DATABASE_PATH=/data/krikbuzz.sqlite3 and mount a persistent volume at /data; otherwise SQLite data may be lost on restart or redeploy.
 - Configure LLM credentials and a random ADMIN_PASSWORD as secrets.
 - Ensure PORT is provided by the host. Deploy, generate an HTTPS domain, verify /api/health and WSS from an unauthenticated/incognito browser.
 - Keep service awake and reachable through 31 January. Check your provider's current cost, quota, sleeping, and persistent volume limits before choosing; no hosting charge is pre-authorized.
@@ -67,7 +74,7 @@ python test/contract.py
 The contract test uses isolated SQLite storage and an admin-triggered simulator. It checks API behavior, a 50-client WebSocket fan-out, exact replay, prediction and moderation failures, chat rate limiting and grounded answers. It reports real elapsed local latency. It does not test provider calls without a key.
 
 ## AI usage
-ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, documentation, and review-driven fixes. The assistant ran the local tests; the participant's own review and test run are not yet confirmed. Provider and public-link validation remain pending. The source is designed for inspection through the event log, typed query plans, and reproducible tests.
+ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, documentation, and review-driven fixes. The assistant ran the local tests; the participant's own review and test run are not yet confirmed. Public-link and PostgreSQL connectivity checks passed; real provider validation remains pending. The source is designed for inspection through the event log, typed query plans, and reproducible tests.
 
 ## Match intelligence
 - **Momentum radar:** transparent current-innings pressure score, chart and turning-point evidence.
@@ -89,7 +96,7 @@ ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, do
 - WS /ws?matchId=demo&since=0&sync=true&maxReplay=120: opt-in browser snapshot mode.
 - python test/replay_day.py: 24-hour-sized replay regression.
 
-Provider defaults use Groq's documented replacement openai/gpt-oss-20b, low reasoning effort and 512 completion tokens. Provider model requests are reserved: up to 90 per rolling 24 hours (12 commentary, 35 moderation, 30 Q&A, 8 optional explanations, 5 administrator connectivity probes) and 8 per minute overall, with separate minute caps and conservative token reservations. The quota ledger lives beside the primary SQLite database and survives restarts. Only major delivery events with viewers can request LLM commentary; ordinary balls always receive deterministic live narration. Anonymous Q&A uses only deterministic queries; signed-in Q&A can use a cached, validated plan. See `/api/ai/status` and admin-only `POST /api/ai/probe`. The provider request path is tested using a mock response; actual provider use requires configuration. See https://console.groq.com/docs/deprecations and https://console.groq.com/docs/model/openai/gpt-oss-20b.
+Provider defaults use Groq's documented replacement openai/gpt-oss-20b, low reasoning effort and 512 completion tokens. Provider model requests are reserved: up to 90 per rolling 24 hours (12 commentary, 35 moderation, 30 Q&A, 8 optional explanations, 5 administrator connectivity probes) and 8 per minute overall, with separate minute caps and conservative token reservations. The quota ledger uses the primary configured database and survives restarts on persistent storage. Only major delivery events with viewers can request LLM commentary; ordinary balls always receive deterministic live narration. Anonymous Q&A uses only deterministic queries; signed-in Q&A can use a cached, validated plan. See `/api/ai/status` and admin-only `POST /api/ai/probe`. The provider request path is tested using a mock response; actual provider use requires configuration. See https://console.groq.com/docs/deprecations and https://console.groq.com/docs/model/openai/gpt-oss-20b.
 
 
 ## Security and CI
@@ -100,4 +107,4 @@ Provider defaults use Groq's documented replacement openai/gpt-oss-20b, low reas
 Browser smoke code is included, but local Chromium installation failed (403 download), so visual browser tests are not reported as passing. Run CI or verify against a real deployment. Latest local run: 16 unit tests, 50-client fan-out 11.9 ms, day replay 29,490 bytes across two frames.
 
 ### Optional PostgreSQL durable deployment
-Set `DATABASE_URL` to a dedicated PostgreSQL database connection string as an environment secret when deploying on ephemeral free hosts. Match events, accounts, token hashes, predictions, chat, and the LLM quota ledger use that database; no connection string belongs in Git. SQLite remains the local/test default. `GET /api/storage/status` shows the backend and last sequence without exposing the URL. A free web instance may still sleep; durable storage preserves events across its restarts. PostgreSQL requires separate live verification; the SQLite contract suite is unchanged.
+Set `DATABASE_URL` to a dedicated PostgreSQL database connection string as an environment secret when deploying on ephemeral free hosts. Match events, accounts, token hashes, predictions, chat, and the LLM quota ledger use that database; no connection string belongs in Git. SQLite remains the local/test default. `GET /api/storage/status` shows the backend and last sequence without exposing the URL. A free web instance may still sleep; durable storage preserves events across its restarts. The public deployment's storage status endpoint confirmed PostgreSQL on December 27; the SQLite contract suite is unchanged.
