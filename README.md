@@ -6,7 +6,7 @@ A mobile-first live cricket demo with a deterministic scoreboard, ordered WebSoc
 **[Open Krikbuzz Live](https://krikbuzz-live-a38o.onrender.com/)** — public Render Free deployment. If it is asleep, allow about a minute for the first load; once running, create a fan account to try predictions and chat. The simulator uses fictional cricket data.
 
 - [Health](https://krikbuzz-live-a38o.onrender.com/api/health) · [Storage status](https://krikbuzz-live-a38o.onrender.com/api/storage/status) · [AI status](https://krikbuzz-live-a38o.onrender.com/api/ai/status)
-- The public WebSocket scoreboard and persistent Neon PostgreSQL connection were checked on December 27. Local tests use SQLite. Real LLM responses require a configured provider; see AI status for the live mode. Provider verification is still pending.
+- The public WebSocket scoreboard and persistent Neon PostgreSQL connection were checked on December 27. Local tests use SQLite. Groq is configured on the public deployment; the AI status endpoint reported two successful real commentary requests and zero provider failures during the December 27 check. A public WebSocket disconnect/reconnect replay returned the next two sequences in order.
 
 ## Start locally
 Requires Python 3.12 (3.11 should also work), a terminal, and a modern browser.
@@ -62,7 +62,7 @@ Additional self-service routes: GET /api/auth/me, GET /api/matches/demo/predicti
 - M3: WebSocket snapshot/replay boundary atomic with subscription, FIFO fan-out; 50 local clients tested and missed balls replayed in sequence. Public-link latency not measured.
 - M4: prediction uniqueness, next-over eligibility and transaction scoring; contract tested.
 - M5: real-time fan chat, 5 attempts/10 seconds incl. blocked attempts, basic rule filter and optional LLM moderation; rate and blocking tested locally. Provider moderation needs live configuration.
-- M6: commentary is immediate data-only fallback, provider-selected factual phrasing in background while viewers are connected; typed Q&A plans are validated and executed over stored events. Local fallback tested. Real LLM integration not tested without credentials.
+- M6: commentary is immediate data-only fallback, provider-selected factual phrasing in background while viewers are connected; typed Q&A plans are validated and executed over stored events. Local fallback tested. Real Groq commentary was verified on the hosted deployment; authenticated provider Q&A and moderation have not been live-tested.
 - M7: responsive HTML/CSS layout, labels, keyboard focus, empty/loading/error states, connection status. HTTP and JS syntax tested; live visual/device verification still required.
 - Bonus: install manifest and service worker cache shell plus last scoreboard localStorage. Offline needs browser verification. No push notifications or multi-instance Redis support implemented.
 
@@ -74,7 +74,7 @@ python test/contract.py
 The contract test uses isolated SQLite storage and an admin-triggered simulator. It checks API behavior, a 50-client WebSocket fan-out, exact replay, prediction and moderation failures, chat rate limiting and grounded answers. It reports real elapsed local latency. It does not test provider calls without a key.
 
 ## AI usage
-ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, documentation, and review-driven fixes. The assistant ran the local tests; the participant's own review and test run are not yet confirmed. Public-link and PostgreSQL connectivity checks passed; real provider validation remains pending. The source is designed for inspection through the event log, typed query plans, and reproducible tests.
+ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, documentation, and review-driven fixes. The assistant ran the local tests; the participant's own review and test run are not yet confirmed. Public-link, PostgreSQL connectivity, reconnect and real Groq commentary checks passed on December 27. The source is designed for inspection through the event log, typed query plans, and reproducible tests.
 
 ## Match intelligence
 - **Momentum radar:** transparent current-innings pressure score, chart and turning-point evidence.
