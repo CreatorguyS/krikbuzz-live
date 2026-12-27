@@ -18,6 +18,7 @@ from qa import (
     REFUSAL,
     supported_scope,
     named_team_score,
+    basic_snapshot_answer,
     execute,
     identify_player,
     local_plan,
@@ -258,6 +259,9 @@ def intent_for(question):
 
 
 async def answer(question, balls, *, allow_llm=True):
+    snapshot = basic_snapshot_answer(question, balls)
+    if snapshot is not None:
+        return snapshot
     team_answer = named_team_score(question, balls)
     if team_answer is not None:
         return team_answer

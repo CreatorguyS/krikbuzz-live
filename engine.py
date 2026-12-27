@@ -65,12 +65,7 @@ def score(balls):
     }
 
 
-def new_ball(seq, innings, previous, rng=random, target=None):
-    before = score(previous)
-    over = before["legalBalls"] // 6 + 1
-    if over > OVERS or before["wickets"] >= 10:
-        raise ValueError("Innings complete")
-    team, short, names = TEAMS[(innings - 1) % 2]
+def batting_slots(previous):
     # Reconstruct strike state (including end-of-over swaps) from stored deliveries.
     striker, nonstriker, next_batter = 0, 1, 2
     for b in previous:
@@ -80,6 +75,16 @@ def new_ball(seq, innings, previous, rng=random, target=None):
             striker, nonstriker = nonstriker, striker
         if b["legal"] and b["legalBalls"] % 6 == 0:
             striker, nonstriker = nonstriker, striker
+    return striker, nonstriker
+
+
+def new_ball(seq, innings, previous, rng=random, target=None):
+    before = score(previous)
+    over = before["legalBalls"] // 6 + 1
+    if over > OVERS or before["wickets"] >= 10:
+        raise ValueError("Innings complete")
+    team, short, names = TEAMS[(innings - 1) % 2]
+    striker, nonstriker = batting_slots(previous)
     # A simple simulator: all no balls/wides are one penalty run with no bat runs.
     if over == 1:
         weights = [27, 31, 14, 3, 11, 4, 6, 3, 1]
@@ -138,9 +143,9 @@ def new_ball(seq, innings, previous, rng=random, target=None):
         }
         if b["inningsComplete"]:
             b["matchResult"] = (
-                f"{team} win by {10-b['score']['wickets']} wickets"
+                f"{team} win by {10-b['score']['wickets']} " + ("wicket" if 10-b["score"]["wickets"] == 1 else "wickets")
                 if needed == 0
-                else ("Match tied" if needed == 1 else f"{TEAMS[0][0]} win by {needed-1} runs")
+                else ("Match tied" if needed == 1 else f"{TEAMS[0][0]} win by {needed-1} " + ("run" if needed == 2 else "runs"))
             )
     else:
         b["chase"] = None

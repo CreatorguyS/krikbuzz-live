@@ -177,6 +177,14 @@ async def run():
                 refused = (await post(m + "/ask", {"question": trap}, token, 200)).json()
                 assert refused["source"] == "guardrail", (trap, refused)
             print("Named batting-team score accepted; opponent score and unsupported top-scorer strike rate refused.")
+            for question, needle in (("Who is batting now?", "Next striker:"),
+                                      ("How many runs in over 2?", "Over 2"),
+                                      ("Who is winning?", "No winner yet"),
+                                      ("How many extras?", "extras"),
+                                      ("score kya hai", f'{current["score"]["runs"]}/{current["score"]["wickets"]}')):
+                out = (await post(m + "/ask", {"question": question}, status=200)).json()
+                assert out["source"] == "deterministic" and needle in out["answer"], (question, out)
+            print("Basic current-innings Q&A answered without spending provider quota.")
             assert (await c.get("/")).status_code == 200
             assert (await c.get("/")).headers.get("Content-Security-Policy")
             assert (await c.get("/api/ai/status")).json()["budget"]["dailyCap"] <= 90

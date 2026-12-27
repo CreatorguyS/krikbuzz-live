@@ -117,6 +117,35 @@ class ReviewRegressions(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await ai.answer("Mumbai score", []))[1], "guardrail")
             model.assert_not_called()
 
+    async def test_basic_snapshot_questions_are_exact_and_bounded(self):
+        balls = deliveries()
+        with patch("ai.complete", new=AsyncMock(return_value=None)) as model:
+            queries = [
+                ("Who is batting now?", "Next striker:"),
+                ("How many runs in over 2?", str(sum(b["runs"] for b in balls if b["over"] == 2)) + " runs"),
+                ("Who is winning?", "No winner yet"),
+                ("How many extras?", str(sum(b["extras"] for b in balls)) + " extras"),
+                ("score kya hai", f'{balls[-1]["score"]["runs"]}/{balls[-1]["score"]["wickets"]}'),
+                ("स्कोर क्या है?", f'{balls[-1]["score"]["runs"]}/{balls[-1]["score"]["wickets"]}'),
+            ]
+            for q, needle in queries:
+                answer, source = await ai.answer(q, balls)
+                self.assertEqual(source, "deterministic", q)
+                self.assertIn(needle, answer, q)
+            next_ball = new_ball(len(balls)+1, 1, balls, random.Random(1))
+            current, _ = await ai.answer("Who is batting now?", balls)
+            self.assertIn("Next striker: " + next_ball["batter"], current)
+            for q in ("How many runs in over 9?", "Aarav's runs in over 2?", "How many runs in over 2 of last match?"):
+                self.assertEqual((await ai.answer(q, balls))[1], "guardrail")
+            self.assertEqual((await ai.answer("Who is batting now?", []))[1], "deterministic")
+            no_future = await ai.answer("How many runs in over 5?", balls)
+            self.assertIn("No deliveries are recorded", no_future[0])
+            chase = deliveries(2, target=100)
+            result, source = await ai.answer("Who is winning?", chase)
+            self.assertIn(str(chase[-1]["chase"]["runsNeeded"]), result)
+            self.assertIn("No winner yet", result)
+            model.assert_not_called()
+
     async def test_correct_chase_rate(self):
         balls = deliveries(2, target=40)
         chase = balls[-1]["chase"]

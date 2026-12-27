@@ -31,5 +31,21 @@ class EngineTests(unittest.TestCase):
         self.assertIsNone(intent_for("What will happen tomorrow?"))
 
 
+class MatchResultGrammarTests(unittest.TestCase):
+    def test_singular_run_and_wicket_margins(self):
+        class Fixed:
+            def __init__(self, event): self.event = event
+            def choices(self, *args): return [self.event]
+        balls = []
+        for n in range(30):
+            balls.append(new_ball(n+1, 2, balls, Fixed("0"), target=2))
+        self.assertEqual(balls[-1]["matchResult"], "Mumbai Meteors win by 1 run")
+        balls = []
+        for n in range(9):
+            balls.append(new_ball(n+1, 2, balls, Fixed("W"), target=1))
+        balls.append(new_ball(10, 2, balls, Fixed("1"), target=1))
+        self.assertEqual(balls[-1]["matchResult"], "Chennai Comets win by 1 wicket")
+
+
 if __name__ == "__main__":
     unittest.main()

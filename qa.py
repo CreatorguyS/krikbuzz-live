@@ -3,7 +3,7 @@
 import re
 from collections import Counter
 
-from engine import OVERS, TEAMS, facts, score
+from engine import OVERS, TEAMS, batting_slots, facts, score
 
 PLAYERS = tuple(name for _, _, roster in TEAMS for name in roster)
 OPERATIONS = {
@@ -165,6 +165,55 @@ def named_team_score(question, balls):
                 f'{name} ({short}) are {stat["runs"]}/{stat["wickets"]} after {stat["overs"]} overs in the current innings.',
                 "deterministic",
             )
+    return None
+
+
+
+# Explicit supported snapshot queries. Keep these narrow and deterministic;
+# never ask the model to infer another match, unrecorded future, or over filter.
+OVER_RUNS = re.compile(r"(?:(?:how many runs (?:in|were scored in) (?:the )?|runs in (?:the )?)over (?P<n>\d+)|over (?P<m>\d+) runs)[?!.]*")
+BATTING_NOW = re.compile(r"(?:who is batting(?: now)?|who are the (?:current )?batters|current batters)[?!.]*")
+WINNING = re.compile(r"(?:who is winning(?: now)?|which team is winning(?: now)?|who won(?: the match)?)[?!.]*")
+EXTRAS = re.compile(r"(?:how many extras|total extras|extras)(?: (?:so far|in (?:the|this|current) innings))?[?!.]*")
+HINDI_SCORE = re.compile(r"(?:(?:current |live )?score kya hai|स्कोर क्या है)[?!.]*")
+
+
+def basic_snapshot_answer(question, balls):
+    q = " ".join(question.casefold().replace("’", "'").split())
+    over_match = OVER_RUNS.fullmatch(q)
+    if over_match:
+        n = int(over_match["n"] or over_match["m"])
+        if n < 1 or n > OVERS:
+            return REFUSAL, "guardrail"
+        selected = [b for b in balls if b["over"] == n]
+        if not selected:
+            return f"No deliveries are recorded for over {n} in the current innings.", "deterministic"
+        finished = selected[-1]["overComplete"] or selected[-1]["inningsComplete"]
+        suffix = " (over finished)." if finished else " so far (over in progress)."
+        return f"Over {n} in the current innings: {sum(b['runs'] for b in selected)} runs" + suffix, "deterministic"
+    if HINDI_SCORE.fullmatch(q):
+        return facts(balls)["score"], "deterministic"
+    if EXTRAS.fullmatch(q):
+        return f"{sum(b['extras'] for b in balls)} extras in the current innings (wides and no-balls).", "deterministic"
+    if BATTING_NOW.fullmatch(q):
+        if not balls:
+            return "No deliveries are recorded in this innings yet.", "deterministic"
+        last = balls[-1]
+        if last["inningsComplete"]:
+            return f"{last['team']} completed the innings. The latest recorded batter was {last['batter']}.", "deterministic"
+        team, _, roster = TEAMS[(last["innings"] - 1) % 2]
+        striker, nonstriker = batting_slots(balls)
+        return f"{team} are batting. Next striker: {roster[striker]}; non-striker: {roster[nonstriker]}.", "deterministic"
+    if WINNING.fullmatch(q):
+        if not balls:
+            return "No deliveries are recorded; no winner can be determined.", "deterministic"
+        last = balls[-1]
+        if last.get("matchResult"):
+            return last["matchResult"], "deterministic"
+        chase = last.get("chase")
+        if chase:
+            return f"No winner yet. {last['team']} need {chase['runsNeeded']} runs from {chase['ballsRemaining']} legal balls; the result is not certain.", "deterministic"
+        return "No winner yet. The first innings is being played or has just ended; the chase has not started.", "deterministic"
     return None
 
 
