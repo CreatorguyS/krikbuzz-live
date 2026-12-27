@@ -83,6 +83,25 @@ def test_ui():
             expect(d.locator("#whatif-results")).to_be_visible(timeout=10000)
             expect(d.locator("#whatif-cards")).to_contain_text("What if · W")
             print("Desktop viewport connected, momentum rendered, and what-if lab passed.")
+            # Offline bonus: this browser has a service-worker shell and cached
+            # score; no fresh data or writes are possible while offline.
+            d.wait_for_function(
+                "() => Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)",
+                timeout=15000,
+            )
+            d.wait_for_function(
+                "() => (JSON.parse(localStorage.getItem('krikbuzz-score') || 'null')?.ball?.seq || 0) > 0",
+                timeout=12000,
+            )
+            desktop.set_offline(True)
+            cached = d.evaluate("JSON.parse(localStorage.getItem('krikbuzz-score')).ball")
+            d.reload(wait_until="domcontentloaded")
+            restored = d.evaluate("JSON.parse(localStorage.getItem('krikbuzz-score')).ball")
+            assert restored["seq"] >= cached["seq"] > 0
+            expect(d.locator("#score")).to_contain_text(str(restored["score"]["runs"]) + "/" + str(restored["score"]["wickets"]), timeout=10000)
+            expect(d.locator("#seq")).to_have_text("SEQ " + str(restored["seq"]), timeout=10000)
+            desktop.set_offline(False)
+            print("Offline PWA reload preserved cached scorecard and sequence.")
         finally:
             browser.close()
 

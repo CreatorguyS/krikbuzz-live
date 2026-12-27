@@ -4,7 +4,7 @@
 flowchart TD
   UI[Web client] -->|HTTPS API| A[FastAPI]
   UI <-->|WSS: replay + live| H[WebSocket hub / per-client queue]
-  S[2.5-second simulator] -->|locked transaction| DB[(SQLite WAL / durable volume)]
+  S[2.5-second simulator] -->|locked transaction| DB[(Neon PostgreSQL / local SQLite WAL)]
   A --> DB
   S -->|ball after commit| H
   S -->|background commentary| L[LLM adapter]
@@ -35,10 +35,10 @@ Current next eligible target is determined from the authoritative last ball, not
 Commentary: model sees only the event plus vetted factual phrasings. It must choose one exactly; otherwise a template is used. The model cannot introduce numbers or invented names. Ask: SQL event log is aggregated with pure Python, then the LLM can select one available fact key; only computed answer text is displayed. The app refuses out-of-scope data and uses a validated typed query plan for natural language paraphrases, then computes player totals, conceded runs, chase rate and other facts directly from persisted balls. Chat: obvious abuse is blocked by a local filter, optional LLM classifier returns ALLOW/BLOCK, malformed provider output falls back to rules. This is not a perfect multilingual abuse filter; extend with labeled adversarial tests before production.
 
 ## Why this design
-- Single Python process with SQLite WAL avoids provisioning multiple services and keeps commits/replay simple. Durable volume is essential. Auth hashing is offloaded to a worker thread.
-- SQLite state is persistent, but one process handles all fan-out. At 100k viewers, socket memory, bandwidth and replay queries become bottlenecks first. Multiprocess deployment requires a DB that supports distributed writes, a single authoritative simulator, and Redis/pub-sub (or durable stream) for each WebSocket gateway. Use snapshot + high-watermark, stream replay batches, and partition by match. Do not merely start more workers: each would run a simulator and keep isolated subscriptions.
+- Single Python process with Neon PostgreSQL in production and SQLite WAL for local/test mode keeps commits/replay simple. A persistent database is essential for ephemeral hosting. Auth hashing is offloaded to a worker thread.
+- PostgreSQL persists hosted state, but one process handles all fan-out. SQLite is the local/test default. At 100k viewers, socket memory, bandwidth and replay queries become bottlenecks first. Multiprocess deployment requires a DB that supports distributed writes, a single authoritative simulator, and Redis/pub-sub (or durable stream) for each WebSocket gateway. Use snapshot + high-watermark, stream replay batches, and partition by match. Do not merely start more workers: each would run a simulator and keep isolated subscriptions.
 - One delivery every 2.5 seconds = about 35k rows/day if continuously viewed; without WebSocket viewers or recent REST readers the simulator pauses after its 10/15-second observation windows, reducing write/compute use; retention and archival need planning. REST history streams the required full JSON in pages; the UI opts into bounded snapshots for old cursors. At distributed scale, archive events and precompute aggregates.
-- LLM timeout/fallback isolates provider delays and cost. Actual providers can enforce rate/usage caps. Need live configuration, provider tests, and quota monitoring.
+- LLM timeout/fallback isolates provider delays and cost. Actual providers can enforce rate/usage caps. Public Groq moderation, typed Q&A and commentary calls have succeeded. Quota monitoring remains essential; separate per-ball LLM inference is not possible under the conservative free limit.
 - Browser gets no key; only server-side env secret. Signup ignores client-supplied role. Password hash and session token never returned together. Add production HTTPS, CSP, stricter rate limits for auth/ask, and token rotation/logging as next improvements.
 
 ## Evidence features
