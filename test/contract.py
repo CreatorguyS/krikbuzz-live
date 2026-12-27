@@ -167,6 +167,16 @@ async def run():
             for trap in ("Sixes did Dhoni hit?", "Aarav's runs in the last over?", "How many sixes did Chennai hit?"):
                 refused = (await post(m + "/ask", {"question": trap}, token, 200)).json()
                 assert refused["source"] == "guardrail" and "stored deliveries" in refused["answer"], (trap, refused)
+            current = (await c.get("/api/matches")).json()["matches"][0]
+            active = current["team"].split()[0]
+            opponent = "Chennai" if active == "Mumbai" else "Mumbai"
+            team_score = (await post(m + "/ask", {"question": f"What is {active}'s score?"}, status=200)).json()
+            assert team_score["source"] == "deterministic"
+            assert f'{current["score"]["runs"]}/{current["score"]["wickets"]}' in team_score["answer"]
+            for trap in (f"What is {opponent}'s score?", "What is the top scorer's strike rate?"):
+                refused = (await post(m + "/ask", {"question": trap}, token, 200)).json()
+                assert refused["source"] == "guardrail", (trap, refused)
+            print("Named batting-team score accepted; opponent score and unsupported top-scorer strike rate refused.")
             assert (await c.get("/")).status_code == 200
             assert (await c.get("/")).headers.get("Content-Security-Policy")
             assert (await c.get("/api/ai/status")).json()["budget"]["dailyCap"] <= 90

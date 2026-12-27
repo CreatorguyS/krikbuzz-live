@@ -125,11 +125,47 @@ def supported_scope(question):
         # Only the two exact, unfiltered time-slice operations exist.
         if player or not (LAST_OVER.fullmatch(q) or LAST_BALL.fullmatch(q)):
             return False
+    if not player and "strike rate" in q:
+        # Strike rate requires an explicit known batter; do not return top-scorer runs.
+        return False
     if not player and re.search(r"\b(?:who|which)\b", q) and re.search(
         r"\b(?:sixes?|fours?|boundaries|boundary|dot balls?|strike rate)\b", q
     ):
         return False  # e.g. who hit most sixes? We have only team/player totals.
     return True
+
+
+
+# Narrow named-team score queries only. Match aliases against the team in the
+# actual stored innings, never substitute the current team for the opponent.
+TEAM_ALIASES = {
+    alias.casefold(): (name, short)
+    for name, short, _ in TEAMS
+    for alias in (name, name.split()[0], short)
+}
+TEAM_PATTERN = "|".join(re.escape(a) for a in sorted(TEAM_ALIASES, key=len, reverse=True))
+TEAM_SCORE_FORMS = (
+    re.compile(r"(?:(?:what(?:'s| is)|show(?: me)?) (?:the )?)?"
+               r"(?P<team>" + TEAM_PATTERN + r")(?:'s)? (?:current |live )?score(?:card)?(?: now)?[?!.]*"),
+    re.compile(r"(?:(?:what(?:'s| is)|show(?: me)?) (?:the )?)?"
+               r"(?:current |live )?score(?:card)? (?:of|for) (?P<team>" + TEAM_PATTERN + r")(?: now)?[?!.]*"),
+)
+
+
+def named_team_score(question, balls):
+    q = " ".join(question.casefold().replace("’", "'").split())
+    for pattern in TEAM_SCORE_FORMS:
+        match = pattern.fullmatch(q)
+        if match:
+            name, short = TEAM_ALIASES[match["team"]]
+            if not balls or balls[-1]["teamShort"] != short:
+                return REFUSAL, "guardrail"
+            stat = score(balls)
+            return (
+                f'{name} ({short}) are {stat["runs"]}/{stat["wickets"]} after {stat["overs"]} overs in the current innings.',
+                "deterministic",
+            )
+    return None
 
 
 def local_plan(question):

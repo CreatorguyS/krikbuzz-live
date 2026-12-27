@@ -17,6 +17,7 @@ from qa import (
     PLAYERS,
     REFUSAL,
     supported_scope,
+    named_team_score,
     execute,
     identify_player,
     local_plan,
@@ -178,6 +179,10 @@ ABBREVIATED_ABUSE = re.compile(
     r"^(?:mc|bc)$|\b(?:you|you are|tu|tum|tera|teri|tujhe)\s+(?:mc|bc)\b|"
     r"\b(?:mc|bc)\s+(?:you|tu|tum|tera|teri|tujhe)\b", re.I
 )
+TARGETED_INSULT = re.compile(
+    r"\byou\s+(?:really\s+)?suck\b|\byou\s+(?:(?:are|re)\s+)?(?:a\s+)?loser\b",
+    re.I,
+)
 HARM_WISH = re.compile(
     r"\b(?:hope|wish)\s+(?:that\s+)?(?:you|your\s+(?:whole\s+|entire\s+)?"
     r"(?:family|mother|father|parents|kids|children|brother|sister))"
@@ -225,6 +230,7 @@ async def moderate(text):
     original = "".join(ch for ch in unicodedata.normalize("NFKC", text) if unicodedata.category(ch) != "Cf")
     if (BAD.search(normalized) or BAD.search(collapsed) or DIRECT_THREAT.search(normalized)
             or ABBREVIATED_ABUSE.search(normalized.strip()) or HARM_WISH.search(normalized)
+            or TARGETED_INSULT.search(normalized)
             or HINDI_ABUSE.search(original)):
         return False, "rule"
     if re.search(r"https?://|(.)\1{12,}", text, re.I):
@@ -252,6 +258,9 @@ def intent_for(question):
 
 
 async def answer(question, balls, *, allow_llm=True):
+    team_answer = named_team_score(question, balls)
+    if team_answer is not None:
+        return team_answer
     if not supported_scope(question):
         return REFUSAL, "guardrail"
     deterministic = local_plan(question)

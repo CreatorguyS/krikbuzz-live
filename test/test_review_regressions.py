@@ -34,6 +34,8 @@ class ReviewRegressions(unittest.IsolatedAsyncioTestCase):
                 "bkl",
                 "तू पागल है",
                 "you mc",
+                "you suck loser",
+                "you are a loser",
                 "bc",
             ):
                 self.assertFalse((await ai.moderate(text))[0], text)
@@ -43,6 +45,7 @@ class ReviewRegressions(unittest.IsolatedAsyncioTestCase):
                 "Excellent death bowling",
                 "good shot bc he timed it",
                 "MC Stan is in the crowd",
+                "The loser of this match still played well",
             ):
                 self.assertTrue((await ai.moderate(text))[0], text)
 
@@ -83,6 +86,7 @@ class ReviewRegressions(unittest.IsolatedAsyncioTestCase):
             "Who hit most sixes?", "Aarav Smith scored how many runs?",
             "How many sixes in the last over?", "How many runs in this over?",
             "What is the score in Mumbai?", "How many boundaries did England hit?",
+            "What is the top scorer's strike rate?",
         ]
         wrong_plan = json.dumps({"scope": "current_innings", "operation": "sixes", "player": None})
         with patch("ai.complete", new=AsyncMock(return_value=wrong_plan)) as model:
@@ -97,6 +101,21 @@ class ReviewRegressions(unittest.IsolatedAsyncioTestCase):
             text, source = await ai.answer(q, balls, allow_llm=False)
             self.assertEqual(source, "deterministic", q)
             self.assertNotIn("can't answer", text, q)
+
+    async def test_named_team_score_checks_active_innings(self):
+        first, second = deliveries(1), deliveries(2, target=40)
+        with patch("ai.complete", new=AsyncMock(return_value=None)) as model:
+            for balls, active, other in ((first, "Mumbai", "Chennai"), (second, "Chennai", "Mumbai")):
+                for q in (f"What is {active}'s score?", f"Score of {active}?", f"{active} current score"):
+                    answer, source = await ai.answer(q, balls)
+                    self.assertEqual(source, "deterministic", q)
+                    self.assertIn(active, answer)
+                    self.assertIn(f'{balls[-1]["score"]["runs"]}/{balls[-1]["score"]["wickets"]}', answer)
+                for q in (f"What is {other}'s score?", f"{other} score", f"{active}'s score in the last over?", "What is Delhi's score?"):
+                    answer, source = await ai.answer(q, balls)
+                    self.assertEqual(source, "guardrail", q)
+            self.assertEqual((await ai.answer("Mumbai score", []))[1], "guardrail")
+            model.assert_not_called()
 
     async def test_correct_chase_rate(self):
         balls = deliveries(2, target=40)
