@@ -87,7 +87,7 @@ ChatGPT (Jarvis) assisted with architecture, implementation, automated tests, do
 - 50 clients received the same delivery sequence in the integration test.
 - 34,560-delivery backlog: 2 browser WebSocket frames totaling 29,490 bytes; exact recap retained. Raw API/WS still delivered 300 ordered balls across a keyset page boundary.
 - Regressions cover sports metaphors, obfuscated profanity, named-player runs, required chase rate, most-expensive bowler, out-of-scope IPL history, and untrusted model plans.
-- Python and frontend formatted with Black and Prettier.
+- Python and JavaScript syntax checks and automated tests passed; a repository-wide Black/Prettier conformance gate has not been enforced.
 
 ### Additional endpoints
 - GET /api/ai/status: model configuration and aggregate success/failure counters (no secrets).
