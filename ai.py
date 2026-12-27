@@ -16,7 +16,7 @@ from qa import (
     OPERATIONS,
     PLAYERS,
     REFUSAL,
-    OUTSIDE,
+    supported_scope,
     execute,
     identify_player,
     local_plan,
@@ -252,14 +252,14 @@ def intent_for(question):
 
 
 async def answer(question, balls, *, allow_llm=True):
-    if OUTSIDE.search(question):
+    if not supported_scope(question):
         return REFUSAL, "guardrail"
     deterministic = local_plan(question)
     # Recognized queries are exact and cost no model tokens. More varied wording can use a
     # typed read-only query planner, but the server validates operation, scope and exact player.
     if deterministic:
         return execute(deterministic, balls), "deterministic"
-    if not allow_llm:
+    if not allow_llm or identify_player(question) is not None:
         return REFUSAL, "guardrail"
     cache_key = " ".join(question.casefold().split())
     if cache_key in plan_cache:

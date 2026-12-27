@@ -164,6 +164,9 @@ async def run():
                 )
             ).json()
             assert "stored deliveries" in unknown["answer"]
+            for trap in ("Sixes did Dhoni hit?", "Aarav's runs in the last over?", "How many sixes did Chennai hit?"):
+                refused = (await post(m + "/ask", {"question": trap}, token, 200)).json()
+                assert refused["source"] == "guardrail" and "stored deliveries" in refused["answer"], (trap, refused)
             assert (await c.get("/")).status_code == 200
             assert (await c.get("/")).headers.get("Content-Security-Policy")
             assert (await c.get("/api/ai/status")).json()["budget"]["dailyCap"] <= 90

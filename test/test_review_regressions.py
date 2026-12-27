@@ -74,6 +74,30 @@ class ReviewRegressions(unittest.IsolatedAsyncioTestCase):
                 refused, src = await ai.answer(q, balls)
                 self.assertEqual(src, "guardrail")
 
+    async def test_unknown_entities_and_unsupported_filters_refused_before_llm(self):
+        balls = deliveries()
+        bad_questions = [
+            "Sixes did Dhoni hit?", "How many fours did Kohli hit?",
+            "Aarav's runs in the last over?", "Aarav Patel's strike rate in over 2?",
+            "How many sixes did Chennai hit?", "How many wickets in over 3?",
+            "Who hit most sixes?", "Aarav Smith scored how many runs?",
+            "How many sixes in the last over?", "How many runs in this over?",
+            "What is the score in Mumbai?", "How many boundaries did England hit?",
+        ]
+        wrong_plan = json.dumps({"scope": "current_innings", "operation": "sixes", "player": None})
+        with patch("ai.complete", new=AsyncMock(return_value=wrong_plan)) as model:
+            for q in bad_questions:
+                for mode in (False, True):
+                    text, source = await ai.answer(q, balls, allow_llm=mode)
+                    self.assertEqual(source, "guardrail", q)
+                    self.assertIn("stored deliveries", text, q)
+            model.assert_not_called()
+        for q in ("How many sixes?", "How many runs in the last over?", "Who is the top scorer?",
+                  "How many runs did Aarav Patel score?", "Aarav Patel's strike rate?"):
+            text, source = await ai.answer(q, balls, allow_llm=False)
+            self.assertEqual(source, "deterministic", q)
+            self.assertNotIn("can't answer", text, q)
+
     async def test_correct_chase_rate(self):
         balls = deliveries(2, target=40)
         chase = balls[-1]["chase"]

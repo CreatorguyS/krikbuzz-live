@@ -67,9 +67,74 @@ def identify_player(question):
     return first[0] if len(first) == 1 else None
 
 
+
+# Deliberately conservative vocabulary for a fictional current-innings dataset.
+# Do not silently drop unknown entities, dates, teams or unsupported filters when
+# converting a question into a typed plan. The model may paraphrase a supported
+# operation, but it cannot decide what scope/identity a question meant.
+NEUTRAL_STAT_WORDS = frozenset("""
+a an the this that these those current live now right in at during of for to from by
+with as so far what whats which who whos how many much is are was were has have
+had did does do be been got get hit hits scored score scores scoring made amassed
+tally total top leading highest best most maximum fewest runs run wickets wicket
+taken took taken fallen fall fell falls down dismissals dismissed dismissal out bowler
+bowlers bowled bowling batter batters batting batsman batsmen balls ball deliveries
+delivery faced face conceded concede gave away against him her theirs their they
+team teams our side innings match demo six sixes four fours boundaries boundary dot dots
+legal over overs last latest previous completed remaining left required asking
+needed need rrr crr target win winning rate rates strike economical expensive
+scorer scored scorecard show me please happened happen delivered current
+biggest count number overall batting right now completed after before
+and or did does has have he she his her can you tell me do know per
+""".split())
+
+LAST_OVER = re.compile(
+    r"(?:(?:how many (?:runs|wickets)(?: were scored| fell| were taken| have fallen)?|"
+    r"what happened|(?:total )?runs(?: and wickets)?|(?:total )?wickets|score)"
+    r" (?:in|during) (?:the )?)?(?:last|previous|last completed) over[?!.]*"
+)
+LAST_BALL = re.compile(
+    r"(?:(?:what happened (?:on|in)|what was|show me|who bowled) (?:the )?)?"
+    r"(?:last ball|latest ball|last delivery)[?!.]*"
+)
+INTERVAL_FILTER = re.compile(
+    r"\b(?:last|previous|latest|this|current|first|second|third|fourth|fifth|next|opening|middle|death)"
+    r"\s+(?:overs?|balls?|deliveries|delivery)\b|"
+    r"\b(?:before|after|between)\b"
+)
+
+
+def supported_scope(question):
+    q = " ".join(question.casefold().replace("’", "'").split())
+    if OUTSIDE.search(q) or re.search(r"\d", q):
+        return False
+    player = identify_player(q)
+    without_name = re.sub(r"(?<=\w)'s\b", "", q)
+    if player:
+        # Full name or a unique first name, but never an unknown extra surname.
+        full = r"\b" + re.escape(player.casefold()) + r"\b"
+        first = r"\b" + re.escape(player.split()[0].casefold()) + r"\b"
+        without_name, count = re.subn(full, " ", without_name)
+        if not count:
+            without_name = re.sub(first, " ", without_name)
+    # Any remaining non-neutral word might be an unknown player, team, venue or
+    # unsupported dimension. Prefer an explicit refusal to an unrelated total.
+    if any(word not in NEUTRAL_STAT_WORDS for word in re.findall(r"[^\W\d_]+", without_name)):
+        return False
+    if INTERVAL_FILTER.search(q):
+        # Only the two exact, unfiltered time-slice operations exist.
+        if player or not (LAST_OVER.fullmatch(q) or LAST_BALL.fullmatch(q)):
+            return False
+    if not player and re.search(r"\b(?:who|which)\b", q) and re.search(
+        r"\b(?:sixes?|fours?|boundaries|boundary|dot balls?|strike rate)\b", q
+    ):
+        return False  # e.g. who hit most sixes? We have only team/player totals.
+    return True
+
+
 def local_plan(question):
     q = " ".join(question.casefold().strip().split())
-    if OUTSIDE.search(q):
+    if not supported_scope(q):
         return None
     player = identify_player(q)
 
@@ -148,7 +213,7 @@ def validate_plan(plan, question):
         return None
     if plan["scope"] != "current_innings" or plan["operation"] not in OPERATIONS:
         return None
-    if OUTSIDE.search(question):
+    if not supported_scope(question):
         return None
     named = identify_player(question)
     if plan["operation"] in PLAYER_OPERATIONS:
