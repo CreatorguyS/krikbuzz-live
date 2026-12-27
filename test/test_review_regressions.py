@@ -29,12 +29,20 @@ class ReviewRegressions(unittest.IsolatedAsyncioTestCase):
                 "bsdk chutiye",
                 "f.u.c.k you",
                 "I will kill you",
+                "i hope your whole family dies",
+                "I wish that your family would die",
+                "bkl",
+                "तू पागल है",
+                "you mc",
+                "bc",
             ):
                 self.assertFalse((await ai.moderate(text))[0], text)
             for text in (
                 "Chennai will kill them in the death overs",
                 "What a fantastic 6!",
                 "Excellent death bowling",
+                "good shot bc he timed it",
+                "MC Stan is in the crowd",
             ):
                 self.assertTrue((await ai.moderate(text))[0], text)
 

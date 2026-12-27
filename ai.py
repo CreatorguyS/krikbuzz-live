@@ -165,12 +165,29 @@ async def commentary(ball):
 BAD = re.compile(
     r"\b(?:fuck\w*|fuk\w*|fck\w*|dick\w*|shit\w*|bitch\w*|asshole\w*|bastard\w*|idiot\w*|moron\w*|"
     r"retard\w*|stupid|chutiy\w*|chutiye\w*|madarchod\w*|behenchod\w*|bhenchod\w*|"
-    r"bhosd\w*|bsdk|bskd|mc|bc|gandu\w*|harami\w*)\b",
+    r"bhosd\w*|bsdk|bskd|bkl|gandu\w*|harami\w*)\b",
     re.I,
 )
 DIRECT_THREAT = re.compile(
     r"\b(?:kill yourself|go die|(?:i|we) (?:will|am going to|are going to|wanna) (?:kill|hurt|attack) you|i'll (?:kill|hurt|attack) you|die you)\b",
     re.I,
+)
+# Bare MC / BC can mean a person's name or "because". Only block these
+# abbreviations alone or in clearly targeted contexts; the model handles nuance.
+ABBREVIATED_ABUSE = re.compile(
+    r"^(?:mc|bc)$|\b(?:you|you are|tu|tum|tera|teri|tujhe)\s+(?:mc|bc)\b|"
+    r"\b(?:mc|bc)\s+(?:you|tu|tum|tera|teri|tujhe)\b", re.I
+)
+HARM_WISH = re.compile(
+    r"\b(?:hope|wish)\s+(?:that\s+)?(?:you|your\s+(?:whole\s+|entire\s+)?"
+    r"(?:family|mother|father|parents|kids|children|brother|sister))"
+    r"\s+(?:(?:all|will|would)\s+)*(?:die|dies|died|were dead|are dead)\b", re.I
+)
+# Keep the Unicode text for Hindi phrases; token normalization strips combining
+# marks, which otherwise prevents matching these words.
+HINDI_ABUSE = re.compile(
+    r"(?:तू|तुम|आप)\s+(?:बिल्कुल\s+)?(?:पागल|बेवकूफ|गधा)\s+(?:है|हो|हैं)|"
+    r"चूतिया|भोसड़ी|मादरचोद|बहनचोद", re.I
 )
 SPORTS_METAPHOR = re.compile(
     r"\b(?:death overs?|powerplay|last over|cricket|bowling|batting|wickets?|runs?|match)\b", re.I
@@ -205,7 +222,10 @@ def moderation_normalize(text):
 
 async def moderate(text):
     normalized, collapsed = moderation_normalize(text)
-    if BAD.search(normalized) or BAD.search(collapsed) or DIRECT_THREAT.search(normalized):
+    original = "".join(ch for ch in unicodedata.normalize("NFKC", text) if unicodedata.category(ch) != "Cf")
+    if (BAD.search(normalized) or BAD.search(collapsed) or DIRECT_THREAT.search(normalized)
+            or ABBREVIATED_ABUSE.search(normalized.strip()) or HARM_WISH.search(normalized)
+            or HINDI_ABUSE.search(original)):
         return False, "rule"
     if re.search(r"https?://|(.)\1{12,}", text, re.I):
         return False, "rule"
